@@ -1,8 +1,5 @@
 import { DEFAULT_PREFERENCES, type ClawdPreferences } from "./preferences.ts";
-import {
-	officialSpriteMetadata,
-	type OfficialSpriteName,
-} from "./official-sprites.ts";
+import { SPRITE_NAMES, spriteFrameMs, spriteMetadata, type SpriteName } from "./sprite-catalog.ts";
 
 export type ClawdPose = "standing" | "blink" | "look-left" | "look-right";
 export type ClawdActivity =
@@ -15,14 +12,11 @@ export type ClawdActivity =
 	| "interrupted"
 	| "sleeping";
 export interface ClawdClip {
-	name: OfficialSpriteName;
+	name: SpriteName;
 	frame: number;
 }
 /** A half-size Clawd for a parallel tool: one of the two minis in the footer. */
-export interface ClawdMini {
-	name: OfficialSpriteName;
-	frame: number;
-}
+export type ClawdMini = ClawdClip;
 export interface ClawdState extends ClawdPreferences {
 	pose: ClawdPose;
 	activity: ClawdActivity;
@@ -49,55 +43,51 @@ export interface ClawdAnimationOptions {
 
 /** What a tool call looks like while it runs. */
 export type ClawdToolGroup =
-	| "read" | "edit" | "shell" | "git" | "install" | "server" | "test"
+	| "read" | "scan" | "edit" | "shell" | "git" | "install" | "server" | "test" | "check"
 	| "search" | "agent" | "ask" | "todo" | "magic" | "other";
 
-/**
- * Tool calls borrow the official clips that already carry the right prop:
- * eyes scanning for reads, the laptop for edits, a run for a shell command,
- * a wave for a subagent, and so on. Taller canvases (laptop, wave, pointing,
- * thinking) borrow the stage for as long as the tool clip is held.
- */
-export const TOOL_CLIPS: Readonly<Record<ClawdToolGroup, OfficialSpriteName>> = {
-	read: "LookingAround",
-	edit: "Laptop",
-	shell: "Running",
-	git: "Laptop",
-	install: "CrabWalking",
-	server: "Desktop",
-	test: "Running",
-	search: "LookingAroundEyesOnly",
-	agent: "Waving",
-	ask: "Pointing",
-	todo: "Thinking",
-	magic: "Spark",
-	other: "CrabWalking",
+/** The first scene in each rotation is also used for that tool's mini Clawd. */
+export const TOOL_ROTATE_MS = 15_000;
+export const TOOL_ROTATION: Readonly<Record<ClawdToolGroup, readonly [SpriteName, ...SpriteName[]]>> = {
+	read: ["Reading", "ReadingGlasses"],
+	scan: ["LookingAround", "BugHunt", "Turning"],
+	edit: ["Laptop", "Refactor", "Desktop"],
+	shell: ["Running", "CrabWalking"],
+	git: ["Laptop", "Desktop"],
+	install: ["Unpacking", "HeavyDependencies"],
+	server: ["Desktop", "LogScroll"],
+	test: ["TestTubes", "LookingAroundEyesOnly"],
+	check: ["Running", "WrenchGear"],
+	search: ["LookingAroundEyesOnly", "WifiSearch"],
+	agent: ["Waving", "PairProgram"],
+	ask: ["Sign", "Pointing"],
+	todo: ["Thinking"],
+	magic: ["Spark", "WizardSpell"],
+	other: ["CrabWalking", "Running"],
 };
 
 const TOOL_GROUPS: ReadonlyMap<string, ClawdToolGroup> = new Map([
-	["read", "read"], ["grep", "read"], ["find", "read"], ["ls", "read"], ["notebookread", "read"],
+	["read", "read"], ["notebookread", "read"], ["grep", "scan"], ["find", "scan"], ["ls", "scan"],
 	["edit", "edit"], ["write", "edit"], ["multiedit", "edit"], ["notebookedit", "edit"],
 	["bash", "shell"], ["powershell", "shell"], ["bashoutput", "shell"], ["killshell", "shell"],
 	["web_search", "search"], ["websearch", "search"], ["fetch_content", "search"], ["webfetch", "search"],
 	["agent", "agent"], ["task", "agent"], ["subagent", "agent"], ["sendmessage", "agent"],
 	["ask_user_question", "ask"], ["askuserquestion", "ask"],
-	["todo_write", "todo"], ["todowrite", "todo"],
+	["todo", "todo"], ["todo_write", "todo"], ["todowrite", "todo"],
 ]);
 
 export function toolGroup(name: string, command?: string): ClawdToolGroup {
 	const key = name.toLowerCase();
 	if (key.startsWith("mcp__")) return "magic";
 	const group = TOOL_GROUPS.get(key) ?? "other";
-	// A shell command says more than the tool name: tests, git and package
-	// installs get their own clips while everything else keeps Running.
-	if (group !== "shell" || !command) return group;
-	return shellGroup(command);
+	return group === "shell" && command ? shellGroup(command) : group;
 }
 
 const GIT_COMMAND = /\bgit\s+(?:commit|push|pull|fetch|merge|rebase|cherry-pick|tag|stash|reset|revert|switch|checkout|clone|am|apply)\b/i;
 const INSTALL_COMMAND = /(?:\b(?:npm|pnpm|yarn|bun)\s+(?:i|install|add|remove|rm|uninstall|up|update)\b)|(?:\b(?:pip3?|uv|poetry|conda)\s+(?:install|add|sync|remove|uninstall|update)\b)|(?:\b(?:cargo|go|brew|apt|apt-get|dnf|pacman|winget|choco|gem|composer)\s+(?:install|add|get|upgrade|update)\b)/i;
 const SERVER_COMMAND = /(?:\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:dev|start|serve)\b)|(?:\b(?:vite|next\s+dev|nuxt\s+dev|nodemon|uvicorn|gunicorn|flask\s+run|python3?\s+-m\s+http\.server|docker\s+compose\s+up)\b)/i;
-const TEST_COMMAND = /(?:\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:test|build|lint|typecheck|check|fmt|format)\b)|(?:\b(?:pytest|jest|vitest|mocha|tsc|make|cargo\s+(?:test|build|check|clippy)|go\s+(?:test|build|vet)|swift\s+(?:test|build)|xcodebuild|gradle|mvn)\b)/i;
+const TEST_COMMAND = /^\s*(?:\w+=\S+\s+)*(?:(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test(?=[:\s]|$)|(?:(?:npx|pnpm\s+exec|bunx|uv\s+run)\s+)?(?:(?:python3?\s+-m\s+)?(?:pytest|unittest)|jest|vitest|mocha)\b|(?:cargo|go|swift)\s+test\b)/i;
+const CHECK_COMMAND = /(?:\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:build|lint|typecheck|check|fmt|format)\b)|(?:\b(?:tsc|make|cargo\s+(?:build|check|clippy)|go\s+(?:build|vet)|swift\s+build|xcodebuild|gradle|mvn)\b)/i;
 
 /** Classify a shell command line; exported so the mapping stays testable. */
 export function shellGroup(command: string): ClawdToolGroup {
@@ -105,11 +95,12 @@ export function shellGroup(command: string): ClawdToolGroup {
 	if (INSTALL_COMMAND.test(command)) return "install";
 	if (SERVER_COMMAND.test(command)) return "server";
 	if (TEST_COMMAND.test(command)) return "test";
+	if (CHECK_COMMAND.test(command)) return "check";
 	return "shell";
 }
 
 interface LoopSpec {
-	name: OfficialSpriteName;
+	name: SpriteName;
 	/** First frame shown when the clip starts. */
 	start: number;
 	/** Frame the loop returns to after `loopTo`. */
@@ -117,61 +108,14 @@ interface LoopSpec {
 	loopTo: number;
 }
 
-function loopOf(name: OfficialSpriteName): LoopSpec {
-	const last = officialSpriteMetadata(name).frameCount - 1;
-	return { name, start: 0, loopFrom: 0, loopTo: last };
+function loopOf(name: SpriteName): LoopSpec {
+	const { frameCount, loop } = spriteMetadata(name);
+	return { name, start: 0, loopFrom: loop?.[0] ?? 0, loopTo: loop?.[1] ?? frameCount - 1 };
 }
 
 /** The working loop skips the intro and the settling tail of the 88-frame Desktop clip. */
 const DESKTOP: LoopSpec = { name: "Desktop", start: 2, loopFrom: 15, loopTo: 75 };
-
-/** Clips that can be shown inside the footer's two rows (no stage overlay). */
-const FOOTER_IDLE_CLIPS: readonly [OfficialSpriteName, number][] = [
-	["LookingAround", 6],
-	["LookingAroundEyesOnly", 4],
-	["Turning", 4],
-	["Swaying", 4],
-	["Walking", 3],
-	["Excited", 3],
-	["Hula", 2],
-	["Dizzy", 1],
-];
-
-/** Taller idle flourishes; rare, and they borrow the stage for a moment. */
-const STAGE_IDLE_CLIPS: readonly [OfficialSpriteName, number][] = [
-	["Jumping", 2],
-	["Waving", 2],
-	["Lightbulb", 1],
-	["Spark", 1],
-	["Confetti", 1],
-	["JumpingHappy", 1],
-	["BreakDancing", 1],
-];
-
-/** Every clip appears once per bag: weighted repeats make the common ones frequent. */
-const IDLE_CLIP_WEIGHT = [...FOOTER_IDLE_CLIPS, ...STAGE_IDLE_CLIPS].reduce((total, [, weight]) => total + weight, 0);
-
-/**
- * A long tool changes its scene now and then (clawd-actor's 15 s stage timer):
- * a three-minute build should not loop the same two seconds the whole time.
- * Families stay within a similar canvas height so the layout does not jump.
- */
-export const TOOL_ROTATE_MS = 15_000;
-export const TOOL_ROTATION: Readonly<Record<ClawdToolGroup, readonly OfficialSpriteName[]>> = {
-	read: ["LookingAround", "LookingAroundEyesOnly", "Turning"],
-	edit: ["Laptop", "Desktop"],
-	shell: ["Running", "CrabWalking"],
-	git: ["Laptop", "Desktop"],
-	install: ["CrabWalking", "Running"],
-	server: ["Desktop", "Laptop"],
-	test: ["Running", "LookingAroundEyesOnly"],
-	search: ["LookingAroundEyesOnly", "LookingAround"],
-	agent: ["Waving", "Pointing"],
-	ask: ["Pointing"],
-	todo: ["Thinking"],
-	magic: ["Spark", "Pointing"],
-	other: ["CrabWalking", "Running"],
-};
+const SPEAKING = loopOf("Talking");
 
 /** Parallel tools get half-size companions, stepped at a calmer 8 fps. */
 const MINI_FPS = 8;
@@ -190,13 +134,12 @@ const ACTION_MIN_MS = 6_000;
 const ACTION_JITTER_MS = 4_000;
 const CROWDED_ACTION_MIN_MS = 4_000;
 const CROWDED_ACTION_JITTER_MS = 2_000;
-/** Looks stay in the act pool, weighted low. */
-const LOOK_WEIGHT = 3;
+/** An occasional built-in glance doesn't consume a clip from the idle bag. */
+const GLANCE_CHANCE = 0.1;
 
-/** Community consensus: a tool clip must not flicker when tools finish in milliseconds. */
-export const HOLD_FRAMES = 20; // 1.66s at 12 fps
-/** The gap between two tool calls that still counts as one bout of work. */
-export const TOOL_GAP_FRAMES = 4; // 0.33s
+/** Preserve the old 20-/4-frame budgets for both steady and irregular clips. */
+const HOLD_MS = Math.floor(20 * 1000 / 12);
+const TOOL_GAP_MS = Math.floor(4 * 1000 / 12);
 /** A turn this long changes the working loop to a tired sway. */
 export const TIRED_MS = 120_000;
 export const SLEEP_MS = 10 * 60_000;
@@ -207,27 +150,30 @@ export const MILESTONE_TOOLS = 12;
 export const QUICK_TURN_MS = 15_000;
 export const CROWDED_PERCENT = 85;
 
-/** One cancellable timer drives idle delays, hold checks and 12 fps clip playback. */
+type TestFeedback = "TestPassed" | "TestFailed";
+
+/** One cancellable timer drives idle delays, time-based holds and clip playback. */
 export class ClawdAnimation {
 	private preferences: ClawdPreferences = { ...DEFAULT_PREFERENCES };
 	private pose: ClawdPose = "standing";
 	private activity: ClawdActivity = "idle";
 	private clip: ClawdClip | undefined;
-	private clipOwner: "activity" | "manual" | undefined;
+	private clipOwner: "activity" | "manual" | "test" | undefined;
 	/** True while the current clip is a one-shot; loops are safe places to defer an ending. */
 	private clipOnce = false;
-	/** Frames shown since the current clip started, used for the hold/gap rules. */
-	private clipFrames = 0;
-	private pending: { dueFrame: number; run: () => void } | undefined;
+	private clipStartedAt = 0;
+	private pending: { dueAt: number; run: () => void } | undefined;
+	private testFeedback: TestFeedback | undefined;
 	private agentActive = false;
 	private failed = false;
-	private readonly tools = new Map<string, { group: ClawdToolGroup; startedAt: number }>();
+	private readonly tools = new Map<string, { group: ClawdToolGroup; startedAt: number; reportsTestExit: boolean }>();
 	private turnTools = 0;
 	private turnStartedAt = 0;
 	private idleSince = 0;
 	private nextBlinkAt = 0;
 	private nextActionAt = 0;
-	private idleBag: OfficialSpriteName[] = [];
+	private idleBag: SpriteName[] = [];
+	private lastIdleClip: SpriteName | undefined;
 	private successes = 0;
 	private context = 0;
 	private crowdedShown = false;
@@ -268,15 +214,16 @@ export class ClawdAnimation {
 
 	/** Two parallel tools become two half-size Clawds, stepped from the wall clock. */
 	private miniClips(): ClawdMini[] {
-		if (!this.started || this.disposed || !this.preferences.enabled || !this.preferences.motion || this.activity !== "tools" || this.tools.size < 2) return [];
+		if (!this.ready || this.clipOwner === "manual" || this.activity !== "tools" || this.tools.size < 2) return [];
 		const now = this.now();
 		const frameMs = 1000 / MINI_FPS;
 		return [...this.tools.values()].slice(0, 2).map((tool, slot) => {
-			const name = TOOL_CLIPS[tool.group];
-			const { frameCount } = officialSpriteMetadata(name);
-			// The slot offset desynchronises two tools of the same family.
+			const name = TOOL_ROTATION[tool.group][0];
+			const { loopFrom, loopTo } = loopOf(name);
+			// Keep the intro once, then cycle the main pose without its outro.
 			const step = Math.max(0, Math.floor((now - tool.startedAt) / frameMs) + slot * 5);
-			return { name, frame: step % frameCount };
+			const frame = step <= loopTo ? step : loopFrom + (step - loopFrom) % (loopTo - loopFrom + 1);
+			return { name, frame };
 		});
 	}
 
@@ -311,6 +258,7 @@ export class ClawdAnimation {
 		this.wake();
 		this.agentActive = true;
 		this.failed = false;
+		this.testFeedback = undefined;
 		this.tools.clear();
 		this.resetRotation();
 		this.turnTools = 0;
@@ -338,7 +286,11 @@ export class ClawdAnimation {
 		// The error one-shot is already playing; do not restart it or turn it into a success.
 		if (failed && this.activity === "error" && this.clip?.name === "Facepalm" && this.clipOwner === "activity") return;
 		this.activity = aborted ? "interrupted" : failed ? "error" : "success";
-		if (this.activity === "success") this.successes += 1;
+		if (this.activity === "success") {
+			this.successes += 1;
+			// Let a test's actual exit result finish before the turn's separate dance.
+			if (this.clipOwner === "test") return;
+		} else this.testFeedback = undefined;
 		this.enterActivity(true);
 	}
 
@@ -346,17 +298,29 @@ export class ClawdAnimation {
 	toolStart(id: string, name = "", command?: string): void {
 		this.wake();
 		if (this.tools.size === 0) this.resetRotation();
-		// Text stops talking as soon as the model reaches for a tool.
+		// A new tool wins over speech or a pending reaction to a previous test.
 		this.speaking = false;
-		this.tools.set(id, { group: toolGroup(name, command), startedAt: this.now() });
+		this.testFeedback = undefined;
+		const group = toolGroup(name, command);
+		// With compound commands the shell exit code can be the status of an
+		// unrelated command. Only show a verdict for a standalone test runner.
+		const reportsTestExit = group === "test" && command !== undefined && !/[;&|\r\n`<>]|\$\(/.test(command.trim());
+		this.tools.set(id, { group, startedAt: this.now(), reportsTestExit });
 		this.turnTools += 1;
 		this.activity = "tools";
 		this.showTools(false);
 	}
 
-	toolEnd(id: string, isError: boolean): void {
+	toolEnd(id: string, isError: boolean, exitCode?: number): void {
 		this.wake();
+		const tool = this.tools.get(id);
 		this.tools.delete(id);
+		if (tool?.reportsTestExit && exitCode !== undefined && this.tools.size === 0 && this.ready) {
+			this.testFeedback = isError || exitCode !== 0 ? "TestFailed" : "TestPassed";
+			this.activity = this.resumeTarget();
+			this.enterActivity(true);
+			return;
+		}
 		if (isError) {
 			this.activity = "error";
 			this.enterActivity(true);
@@ -378,6 +342,7 @@ export class ClawdAnimation {
 	compactStart(): void {
 		this.wake();
 		this.speaking = false;
+		this.testFeedback = undefined;
 		this.activity = "compacting";
 		this.enterActivity(true);
 	}
@@ -397,6 +362,7 @@ export class ClawdAnimation {
 	turnError(): void {
 		this.wake();
 		this.speaking = false;
+		this.testFeedback = undefined;
 		this.failed = true;
 		this.activity = "error";
 		this.enterActivity(true);
@@ -425,8 +391,8 @@ export class ClawdAnimation {
 		if (!this.started || this.disposed || !this.preferences.enabled || !this.preferences.motion) return;
 		if (this.speaking) return;
 		this.speaking = true;
-		// Keep a manual one-shot or the praise clip; the talking loop follows it.
-		if (!this.clipOnce && (!this.clip || this.clipOwner === "activity")) this.switchTo(loopOf("Pointing"), false);
+		// A one-shot or a pending test result can finish before speech takes over.
+		if (!this.testFeedback && !this.clipOnce) this.switchTo(SPEAKING, false);
 	}
 
 	/** The answer stopped streaming: back to the desk (or the tired sway). */
@@ -434,7 +400,7 @@ export class ClawdAnimation {
 		if (!this.speaking) return;
 		this.speaking = false;
 		if (this.activity !== "working" || !this.ready) return;
-		if (!this.clipOnce && (!this.clip || this.clipOwner === "activity")) this.switchTo(this.workingSpec(), false);
+		if (!this.testFeedback && !this.clipOnce) this.switchTo(this.workingSpec(), false);
 	}
 
 	/** A one-shot blink also works while autonomous motion is paused. */
@@ -453,13 +419,13 @@ export class ClawdAnimation {
 	poke(clickCount = 1): boolean {
 		if (!this.started || this.disposed || !this.preferences.enabled) return false;
 		this.wake();
-		const clips: OfficialSpriteName[] = clickCount >= 4 ? ["Dizzy"] : ["Excited", "Hula", "Waving", "DancingHappy"];
-		this.playOnce(this.pick(clips), () => this.enterActivity(true), "manual");
+		const clips: SpriteName[] = ["Excited", "Hula", "Waving", "DancingHappy", "WinkSpark", "ThumbsUp", "BlowKiss", "Sneeze"];
+		this.playOnce(clickCount >= 4 ? "Dizzy" : this.pick(clips), () => this.enterActivity(true), "manual");
 		return true;
 	}
 
-	/** Play any official clip once, including while paused. */
-	playOfficial(name: OfficialSpriteName): boolean {
+	/** Play a bundled clip once, including while paused. */
+	playClip(name: SpriteName): boolean {
 		if (!this.started || this.disposed || !this.preferences.enabled) return false;
 		this.wake();
 		this.playOnce(name, () => this.enterActivity(true), "manual");
@@ -508,6 +474,12 @@ export class ClawdAnimation {
 			this.changed();
 			return;
 		}
+		if (this.testFeedback) {
+			const name = this.testFeedback;
+			const show = () => this.playOnce(name, () => this.enterActivity(true), "test");
+			if (!this.deferOneShot(show)) show();
+			return;
+		}
 		switch (this.activity) {
 			case "working":
 				this.switchTo(this.workingSpec(), immediate);
@@ -516,7 +488,7 @@ export class ClawdAnimation {
 				this.switchTo(this.toolsSpec(), immediate);
 				break;
 			case "compacting":
-				this.switchTo(loopOf("Meditating"), immediate);
+				this.switchTo(loopOf("PackingContext"), immediate);
 				break;
 			case "success": {
 				const name = this.successClip();
@@ -542,7 +514,7 @@ export class ClawdAnimation {
 				});
 				break;
 			case "sleeping":
-				this.startLoop(loopOf("Meditating"), 4);
+				this.startLoop(loopOf("Sleeping"));
 				break;
 			case "idle":
 				this.enterIdle();
@@ -572,14 +544,20 @@ export class ClawdAnimation {
 		this.clearTimer();
 		this.clip = undefined;
 		this.clipOwner = undefined;
+		this.clipOnce = false;
 		this.pending = undefined;
+		this.testFeedback = undefined;
 		this.pose = "standing";
+	}
+
+	private heldLongEnough(): boolean {
+		return this.now() >= this.clipStartedAt + HOLD_MS;
 	}
 
 	/** Play a one-shot only after the current activity clip has had its hold. */
 	private deferOneShot(run: () => void): boolean {
-		if (this.turnTools === 0 || this.clipOnce || this.clipOwner !== "activity" || !this.clip || this.clipFrames >= HOLD_FRAMES) return false;
-		this.pending = { dueFrame: HOLD_FRAMES, run };
+		if (this.turnTools === 0 || this.clipOnce || this.clipOwner !== "activity" || !this.clip || this.heldLongEnough()) return false;
+		this.pending = { dueAt: this.clipStartedAt + HOLD_MS, run };
 		return true;
 	}
 
@@ -587,7 +565,7 @@ export class ClawdAnimation {
 		return this.agentActive ? (this.tools.size ? "tools" : "working") : "idle";
 	}
 
-	private successClip(): OfficialSpriteName {
+	private successClip(): SpriteName {
 		if (this.turnTools >= MILESTONE_TOOLS) return "Confetti";
 		if (this.successes % 10 === 0) return "BreakDancing";
 		if (this.turnTools === 0 && this.now() - this.turnStartedAt < QUICK_TURN_MS) return "JumpingHappy";
@@ -595,8 +573,8 @@ export class ClawdAnimation {
 	}
 
 	private workingSpec(): LoopSpec {
-		// While text streams, Clawd faces the reader and gestures instead of typing.
-		if (this.speaking) return loopOf("Pointing");
+		// While text streams, Clawd speaks instead of typing.
+		if (this.speaking) return SPEAKING;
 		return this.tired() ? loopOf("Swaying") : DESKTOP;
 	}
 
@@ -652,12 +630,12 @@ export class ClawdAnimation {
 			return;
 		}
 		// Entering work is immediate; the hold only protects tool-to-tool switches.
-		const holdingWorking = this.clip?.name === DESKTOP.name || this.clip?.name === "Swaying";
-		if (immediate || !this.clip || this.clipOnce || holdingWorking || this.clipOwner !== "activity" || this.clipFrames >= HOLD_FRAMES) {
+		const holdingWorking = this.clip?.name === DESKTOP.name || this.clip?.name === "Swaying" || this.clip?.name === SPEAKING.name;
+		if (immediate || !this.clip || this.clipOnce || holdingWorking || this.clipOwner !== "activity" || this.heldLongEnough()) {
 			this.startLoop(spec);
 			return;
 		}
-		this.pending = { dueFrame: HOLD_FRAMES, run: () => this.startLoop(spec) };
+		this.pending = { dueAt: this.clipStartedAt + HOLD_MS, run: () => this.startLoop(spec) };
 	}
 
 	/** After the last tool, a short gap keeps the tool clip on screen before the working loop returns. */
@@ -675,19 +653,19 @@ export class ClawdAnimation {
 			run();
 			return;
 		}
-		// A millisecond tool still gets its full minimum hold, then the gap.
-		this.pending = { dueFrame: Math.max(HOLD_FRAMES, this.clipFrames + TOOL_GAP_FRAMES), run };
+		// Respect both the minimum visibility and the short between-tools gap.
+		this.pending = { dueAt: Math.max(this.clipStartedAt + HOLD_MS, this.now() + TOOL_GAP_MS), run };
 	}
 
 	private switchTo(spec: LoopSpec, immediate: boolean): void {
-		if (immediate || !this.clip || this.clipOwner !== "activity" || this.clipFrames >= HOLD_FRAMES) {
+		if (immediate || !this.clip || this.clipOwner !== "activity" || this.heldLongEnough()) {
 			this.startLoop(spec);
 			return;
 		}
-		this.pending = { dueFrame: HOLD_FRAMES, run: () => this.startLoop(spec) };
+		this.pending = { dueAt: this.clipStartedAt + HOLD_MS, run: () => this.startLoop(spec) };
 	}
 
-	private startLoop(spec: LoopSpec, fps?: number): void {
+	private startLoop(spec: LoopSpec): void {
 		if (!this.ready) {
 			this.leaveClip();
 			this.changed();
@@ -696,14 +674,13 @@ export class ClawdAnimation {
 		this.clipOnce = false;
 		this.clearTimer();
 		this.pending = undefined;
-		this.clipFrames = 0;
-		const frameMs = 1000 / (fps ?? officialSpriteMetadata(spec.name).fps);
+		this.clipStartedAt = this.now();
+		const metadata = spriteMetadata(spec.name);
 		const show = (frame: number): void => {
 			this.clip = { name: spec.name, frame };
 			this.clipOwner = "activity";
-			this.clipFrames += 1;
 			this.changed();
-			this.after(frameMs, () => {
+			this.after(spriteFrameMs(metadata, frame), () => {
 				if (this.applyPending()) return;
 				if (this.advanceRotation()) return;
 				if (this.checkTired()) return;
@@ -720,7 +697,7 @@ export class ClawdAnimation {
 	}
 
 	private applyPending(): boolean {
-		if (!this.pending || this.clipFrames < this.pending.dueFrame) return false;
+		if (!this.pending || this.now() < this.pending.dueAt) return false;
 		const run = this.pending.run;
 		this.pending = undefined;
 		run();
@@ -765,38 +742,40 @@ export class ClawdAnimation {
 
 	private idleAction(): void {
 		if (!this.ready || this.activity !== "idle") return;
-		const roll = this.random() * (LOOK_WEIGHT * 2 + IDLE_CLIP_WEIGHT);
-		if (roll < LOOK_WEIGHT) {
-			this.playBuiltin("look-left", 650);
-			return;
-		}
-		if (roll < LOOK_WEIGHT * 2) {
-			this.playBuiltin("look-right", 650);
+		const roll = this.random();
+		if (roll < GLANCE_CHANCE) {
+			this.playBuiltin(roll < GLANCE_CHANCE / 2 ? "look-left" : "look-right", 650);
 			return;
 		}
 		this.playOnce(this.drawIdleClip(), () => this.enterActivity(true));
 	}
 
-	/** A bag of every idle clip, so none of the official animations can starve. */
-	private drawIdleClip(): OfficialSpriteName {
+	/** One entry per bundled clip, without replacement until the round ends. */
+	private drawIdleClip(): SpriteName {
 		if (this.idleBag.length === 0) {
-			const bag: OfficialSpriteName[] = [];
-			for (const [name, weight] of FOOTER_IDLE_CLIPS) for (let i = 0; i < weight; i++) bag.push(name);
-			for (const [name, weight] of STAGE_IDLE_CLIPS) for (let i = 0; i < weight; i++) bag.push(name);
-			if (this.crowded) for (let i = 0; i < 8; i++) bag.push("Dizzy");
-			for (let i = bag.length - 1; i > 0; i--) {
+			const bag = [...SPRITE_NAMES];
+			const first = bag.length - 1; // pop() plays this one first.
+			for (let i = first; i > 0; i--) {
 				const j = Math.floor(this.random() * (i + 1));
 				[bag[i], bag[j]] = [bag[j]!, bag[i]!];
 			}
+			// The last clip of the previous round must not immediately play again.
+			if (first > 0 && bag[first] === this.lastIdleClip) {
+				const j = Math.floor(this.random() * first);
+				[bag[first], bag[j]] = [bag[j]!, bag[first]!];
+			}
 			this.idleBag = bag;
 		}
-		return this.idleBag.pop()!;
+		const clip = this.idleBag.pop()!;
+		this.lastIdleClip = clip;
+		return clip;
 	}
 
 	private playBuiltin(pose: ClawdPose, durationMs: number): void {
 		this.clipOnce = false;
 		this.clearTimer();
 		this.pending = undefined;
+		this.testFeedback = undefined;
 		this.clip = undefined;
 		this.clipOwner = undefined;
 		this.pose = pose;
@@ -807,20 +786,18 @@ export class ClawdAnimation {
 		});
 	}
 
-	private playOnce(name: OfficialSpriteName, done: () => void, owner: "activity" | "manual" = "activity"): void {
+	private playOnce(name: SpriteName, done: () => void, owner: "activity" | "manual" | "test" = "activity"): void {
 		this.clipOnce = true;
 		this.clearTimer();
 		this.pending = undefined;
-		this.clipFrames = 0;
-		const { fps, frameCount } = officialSpriteMetadata(name);
-		const frameMs = 1000 / fps;
+		this.testFeedback = undefined;
+		const metadata = spriteMetadata(name);
 		const show = (frame: number): void => {
 			this.clip = { name, frame };
 			this.clipOwner = owner;
-			this.clipFrames += 1;
 			this.changed();
-			this.after(frameMs, () => {
-				if (frame + 1 < frameCount) show(frame + 1);
+			this.after(spriteFrameMs(metadata, frame), () => {
+				if (frame + 1 < metadata.frameCount) show(frame + 1);
 				else {
 					this.clip = undefined;
 					this.clipOwner = undefined;

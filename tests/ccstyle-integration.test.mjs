@@ -18,7 +18,7 @@ test("the actual installed pi-cc-extensions footer keeps its two rows and gains 
 	const h=await extensionHarness();const clock=new FakeClock();
 	try {
 		// Match the supported package order: Clawd prepares before ccstyle's startup handler.
-		createClawdExtension({schedule:clock.schedule,random:()=>0})(h.pi);
+		createClawdExtension({schedule:clock.schedule,random:()=>0,now:()=>clock.time})(h.pi);
 		const customFooter=(await load(ccstyle)).default;
 		customFooter(h.pi);
 		await h.emitRaw("session_start");

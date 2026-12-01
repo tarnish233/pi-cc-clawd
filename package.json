@@ -1,7 +1,7 @@
 {
   "name": "pi-cc-clawd",
-  "version": "0.8.0",
-  "description": "An animated 8×2 Clawd with official sprite decoding and Agent-state reactions in Pi's two-line footer.",
+  "version": "0.9.0",
+  "description": "An animated 8×2 Clawd with 110 pixel-art clips and Agent-state reactions in Pi's two-line footer.",
   "author": "tarnish233",
   "type": "module",
   "license": "MIT",
@@ -25,6 +25,7 @@
   "files": [
     "*.ts",
     "assets/*.json",
+    "assets/LICENSE-TESPERA.txt",
     "assets/README.md",
     "scripts/*.mjs",
     "tests/*.mjs",
@@ -52,6 +53,7 @@
   "scripts": {
     "test": "node --test tests/*.test.mjs",
     "typecheck": "node scripts/typecheck.mjs",
-    "preview": "node scripts/preview.mjs"
+    "preview": "node scripts/preview.mjs",
+    "gallery": "node scripts/gallery.mjs"
   }
 }

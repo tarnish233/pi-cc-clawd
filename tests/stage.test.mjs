@@ -55,7 +55,7 @@ test("the footer paints the bottom two rows of a four-row placeholder stage", ()
 });
 
 test("no footer-enabled canvas ever touches the stage or changes its body size", () => {
-	for (const clip of [undefined, { name: "LookingAroundEyesOnly", frame: 0 }, { name: "DancingHappy", frame: 20 }, { name: "Walking", frame: 3 }]) {
+	for (const clip of [undefined, { name: "LookingAroundEyesOnly", frame: 0 }, { name: "DancingHappy", frame: 20 }, { name: "Walking", frame: 3 }, { name: "Reading", frame: 9 }, { name: "TeaSip", frame: 4 }, { name: "Talking", frame: 6 }]) {
 		const { portrait, writes } = setup(clip);
 		assert.equal(portrait.stageActive(), false, clip?.name);
 		assert.equal(portrait.stageTopRows(), 0, clip?.name);
@@ -94,6 +94,19 @@ test("tall canvases reach into the stage and only cross the border where they dr
 	assert(thought[0].includes("\u{10eeee}"));
 	assert(thought[1].includes("\u{10eeee}"));
 	assert(thought[1].includes("─"));
+});
+
+test("a full-height community scene stays inside the four-row stage", () => {
+	const { portrait, writes } = setup({ name: "DeployRocket", frame: 13 });
+	assert.equal(portrait.stageActive(), true);
+	const glyph = portrait.renderGlyph();
+	assert.equal(glyph.length, CLAWD_ROWS);
+	const stage = portrait.renderStageTop(() => "─");
+	assert(stage.length > 0 && stage.length <= OVERLAY_ROWS);
+	assert(stage.every(line => visibleWidth(line) === CLAWD_COLUMNS));
+	const png = uploadedPng(writes.at(-1));
+	assert.deepEqual([png.width, png.height], [CLAWD_COLUMNS * 9, STAGE_ROWS * 18]);
+	assert(contentBounds(png).y0 < 36);
 });
 
 test("the overlay fills transparent cells with the editor's own border and hides itself", async () => {

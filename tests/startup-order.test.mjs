@@ -6,7 +6,7 @@ const {CLAWD_ROWS}=await load("sprite.ts");
 
 async function setup(){
 	const h=await extensionHarness();const clock=new FakeClock();
-	createClawdExtension({schedule:clock.schedule,random:()=>0})(h.pi);
+	createClawdExtension({schedule:clock.schedule,random:()=>0,now:()=>clock.time})(h.pi);
 	return {h,clock};
 }
 

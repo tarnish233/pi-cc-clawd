@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.0 - 2026-12-01
+
+- Grow the catalogue to 110 clips: keep the 25 Clawd Quest originals byte-for-byte, add 78 credited community clips and seven compact poses drawn for Pi.
+- Read with a page turn, unpack installs, gesture with a question sign, talk while streaming, pack away context, and show a check or cross only for a recognized standalone test's real exit status. Add community pet reactions.
+- Shuffle the entire catalogue for idle playback, once per clip per round with no per-clip weights, no immediate repeat between rounds, and no reset when Clawd sleeps or works.
+- Preserve each clip's frame timing and loop range without changing the tool hold and gap budgets; keep manual playback available while paused or during parallel tools.
+- Add an offline searchable preview gallery (`npm run gallery`) and document the separate asset licences and reproducible importer.
+
 ## 0.8.0 - 2026-11-19
 
 - Read the bash command line, not just the tool name: tests and builds keep `Running`, `git commit/push/...` uses `Laptop`, package installs use `CrabWalking`, and a long-running dev server uses the `Desktop` scene.

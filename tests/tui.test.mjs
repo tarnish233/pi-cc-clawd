@@ -97,7 +97,7 @@ for(const fullscreen of [false,true]) {
 		const screen=()=>fullscreen?tui.getScreenLines():tui.captureRenderState().previousLines;
 		try {
 			tui.renderNow();assert.equal(editor.render(80).length,3);assert.equal(tui.hasOverlay(),false);
-			animation.playOfficial("Thinking");
+			animation.playClip("Thinking");
 			for(let i=0;i<6;i++)queue.shift()?.();
 			tui.renderNow();assert.equal(tui.hasOverlay(),true);
 			tui.renderNow();
@@ -114,7 +114,7 @@ for(const fullscreen of [false,true]) {
 			assert.equal(tui.hasOverlay(),false);assert(screen().every(line=>!line.includes("\u{10eeee}")));
 			// A one-row stage (Waving) must leave the editor's input line untouched.
 			animation.setPreferences({enabled:true,motion:true});placement.refresh();tui.renderNow();
-			animation.playOfficial("Waving");
+			animation.playClip("Waving");
 			for(let i=0;i<9;i++)queue.shift()?.();
 			tui.renderNow();assert.equal(tui.hasOverlay(),true);
 			const waving=screen().map(stripTerminalSequences);
@@ -172,7 +172,7 @@ for (const fullscreen of [false, true]) {
 		tui.setFocus(editor); tui.start();
 		try {
 			tui.renderNow();
-			animation.playOfficial("Confetti");
+			animation.playClip("Confetti");
 			for (let i = 0; i < 9; i++) queue.shift()?.();
 			tui.renderNow();
 			assert.equal(tui.hasOverlay(), true);

@@ -1,6 +1,6 @@
 # pi-cc-clawd
 
-Pi footer 右侧的 Clawd：跟着 Agent 状态做小动作的官方像素动画。默认 **8 列 × 2 行**，不增加 footer 行数。
+Pi footer 右侧的 Clawd：跟着 Agent 状态做小动作，内置 **110 组官方、社区和原创像素动画**。默认 **8 列 × 2 行**，不增加 footer 行数。
 
 ## 兼容性（重要）
 
@@ -17,31 +17,31 @@ Pi footer 右侧的 Clawd：跟着 Agent 状态做小动作的官方像素动画
 - footer 右侧 8 列 × 2 行，透明 PNG；Unicode 占位符让两行 footer 文字都能正常选择、复制。
 - 两个以上工具并行时，同一块 8×2 区域拆成 **两只 4×2 小 Clawd**（各自独立的 Kitty 图片和 id），工具回落到一个后恢复整只；此模式不借舞台。
 - 图标右侧固定留 **1 列空白**：部分终端会丢失行尾单元格的组合字符，贴边时右钳会被裁掉。
-- 画布高于 footer 的动画临时使用 **8 列 × 2 行非捕获 overlay**，叠在编辑器底边框 + 输入行的右侧空白上，与 footer 组成 **8×4 舞台**；overlay 按 footer 的真实屏幕行定位（内容不足一屏时也不会掉到 footer 下面），主体保持 2.25 倍标准体型，不放大也不压扁。overlay 只在播放期间存在，其余时间完全移除。
+- 画布高于 footer 的动画临时使用 **8 列 × 2 行非捕获 overlay**，叠在编辑器底边框 + 输入行的右侧空白上，与 footer 组成 **8×4 舞台**；overlay 按 footer 的真实屏幕行定位（内容不足一屏时也不会掉到 footer 下面），主体以默认体型为缩放上限，超宽／超高的画布会整体等比缩小，不拉伸。overlay 只在播放期间存在，其余时间完全移除。
 - 没有捕获到兼容的两行 footer 时：Kitty 终端把同样的 **8×2 图标居中叠在原生 footer 的两行上**（非捕获 overlay），不额外占行，也不碰输入框；终端宽度小于 110 列时隐藏（原生 footer 的模型名会占到这里）。
 - 非 Kitty 终端没法在 2 行里保住像素块的大小，因此保持 `belowEditor` 的 **4 行文本半方块**（每像素 1 格宽 × 半格高，形状可辨，但占 4 行）。
 - 独立模式没有额外的编辑器行可用，高画布动画会等比缩放进这块区域。
 
 ## 动画与行为
 
-官方 **6.6395.0** 的 base＋delta 目录，**25 组**全部可按需解码和播放。行为按触发来源组织：
+原有 **25 组 Clawd Quest 官方素材**保持不变；新增 **78 组社区动画**（Clawd 400 的 76 组、Tespera 的看书与举牌）和 **7 组原创小动作**。**全部 110 组**都能手动播放，也都会参加空闲轮播，包括 `DeployRocket`、`RubberDuck` 和 `UnwrapGift` 这样的较大场景。工作期间仍按实际状态选动作。
 
-| 类别 | 触发 | 动作 |
-| --- | --- | --- |
-| 工具映射 | `tool_execution_start` 的 `toolName`（`Bash` 还看命令） | `read`/`grep`/`find`/`ls` → `LookingAround`；`edit`/`write` → `Laptop`；`bash` → `Running`，其中测试／构建仍是 `Running`、`git commit/push/…` → `Laptop`、装包 → `CrabWalking`、`npm run dev`／`uvicorn` 等长跑服务 → `Desktop`；`web_search`/`fetch_content` → `LookingAroundEyesOnly`；`agent`/`task` → `Waving`；`ask_user_question` → `Pointing`；`todo_write` → `Thinking`；MCP 工具 → `Spark`；其它 → `CrabWalking` |
-| 回合节点 | `agent_start`、`message_update` 的 `text_delta`、`turn_end`、`agent_settled` | 生成中 `Desktop`；**回答流式输出时改为 `Pointing` 比划讲解**，`message_end` 后回 `Desktop`；steer／follow-up 提示 `Jumping`；快速（≤15 秒）空回合结束 `JumpingHappy`，普通结束 `DancingHappy`，每第 10 次成功 `BreakDancing`，单回合 ≥12 次工具 `Confetti`；中断 `Disappointed`；失败 `Facepalm`；compact `Meditating` |
-| 长任务 | 同一个工具连续运行 15 秒 | 在同族里换一场戏（如 `Running` ↔ `CrabWalking`、`Laptop` ↔ `Desktop`、`Waving` ↔ `Pointing`），避免长构建／长服务一直重复同 2 秒；只有单一 clip 的族不换 |
-| 并行工具 | 同时运行的 `tool_execution_start` ≥2 | footer 的 8×2 拆成**两只 4×2 小 Clawd**，各用自己的 Kitty image id、按 8 fps 从墙钟取帧；此时不借舞台。剩一个工具后恢复整只 |
-| 空闲小动作 | 眨眼独立每 4–7 秒一次；小动作每 6–10 秒一次（上下文紧张时 4–6 秒） | 眨眼不再占用小动作名额，避免一套动作里近一半都是眨眼；小动作池为左右看 + 8 组短动画（张望、扫视、转身、摇摆、走动、兴奋、呼啦、眩晕）与 7 组高画布（跳跃、挥手、灯泡、火花、彩带、跳跃开心、街舞）；用洗牌袋抽取，保证每一组在一轮内都会出现 |
-| 系统状态 | 上下文百分比、回合时长、时段 | ≥85% 触发一次 `Dizzy`；同一回合生成 ≥2 分钟改用 `Swaying`；空闲 10 分钟（夜间 3 分钟）进入 `Meditating` 慢速睡眠，任意事件唤醒 |
-| 交互 | 鼠标点击 footer 上的 Clawd（fullscreen）、`/clawd pet`、`Ctrl+Alt+C`、输入里的夸奖 | 单击随机 `Excited`／`Hula`／`Waving`／`DancingHappy` 一次，快速点 4 次改为 `Dizzy`；**“谢谢／thanks／干得漂亮”等夸奖**在回合中立刻 `Excited`，在空闲时记到下个回合开头；暂停时也可用。regular 模式 Pi 不把鼠标交给扩展，用命令或快捷键 |
-| 场景／道具 | 工具类型与回合里程碑 | `Laptop`、`Desktop` 等自带道具的官方 clip；单回合工具 ≥12 次时，结束用 `Confetti` 场景代替普通舞蹈 |
+| 触发 | 动作 |
+| --- | --- |
+| 读文件、查找、编辑 | `read` → `Reading`（举书、读、翻页）；`grep`/`find`/`ls` → `LookingAround`；`edit`/`write` → `Laptop` |
+| Shell 命令 | 一般 → `Running`；Git → `Laptop`；装包 → `Unpacking`；测试 → `TestTubes`；构建／检查 → `Running`；服务 → `Desktop` |
+| 测试结果（工作时） | 能识别且有结构化退出码的**单条测试命令**结束后 → `TestPassed`（✓）或 `TestFailed`（✗）；构建、复合命令和退出码未知不显示测试结果。空闲抽到这两个动画只是表演 |
+| 其他工具 | Web → `LookingAroundEyesOnly`；子代理 → `Waving`；提问 → `Sign`（举起问号牌）；待办 → `Thinking`；MCP → `Spark`；其他 → `CrabWalking` |
+| 长任务 | 每 15 秒在同族里切换场景，例如阅读换成 `ReadingGlasses`、查找换成 `BugHunt`、构建换成 `WrenchGear`、服务换成 `LogScroll` |
+| 回合与上下文 | 生成中 `Desktop`，流式回答时 `Talking`，压缩时 `PackingContext`；完成时仍按回合长度、次数和工具用量播放跳跃、舞蹈或彩带，中断 `Disappointed`，回合失败 `Facepalm` |
+| 空闲与互动 | 空闲池包含全目录，不给单个动画加权。每轮随机打乱，同一组抽过就等下一轮，换轮也不会连播同一组。眨眼和左右看看不占轮次；空闲 10 分钟（夜间 3 分钟）后睡觉，唤醒或工作结束后继续本轮。摸一下会随机回应，连点四下仍是 `Dizzy` |
 
 节奏与防抖：
 
-- 所有 clip 以官方 **12 fps** 播放；高画布 clip 借用 8×4 舞台，不放大主体；并行小 Clawd 用 **8 fps** 取帧，减少一条 footer 里的图片流量。
-- 工具 clip **至少 20 帧（约 1.66 秒）**，避免毫秒级工具导致动作闪跳；最后一个工具结束后保留 **4 帧（约 0.33 秒）** 再切回生成动画，短暂间隙里的下一个工具不会打断动作。
-- 并行工具以**最后启动**的那个决定主动作；≥2 个时整块 footer 切到两只小 Clawd（最多显示最早启动的两只），工具结束后回到仍在运行的那只。
+- 官方动作仍以 **12 fps** 播放；有逐帧时长的动作按各帧自己的节奏播放。高画布借用 8×4 舞台。
+- 工具切换保留约 **1.66 秒**的最短展示时间，最后一个工具通常再经过约 **0.33 秒**的间隙才回到生成动画；不再把这些时间硬绑在帧数上。
+- 两个工具并行时，仍用两个独立的 **4×2** 小 Clawd，从墙钟按 **8 fps** 取帧，不借舞台。手动播放时暂时恢复为一只 Clawd，播完再恢复并行显示。
+- 达到 85% 上下文容量会转晕一次，同一回合生成约两分钟后改为疲惫的 `Swaying`；输入“谢谢／thanks”等夸奖仍会触发 `Excited`。
 
 状态直接来自 Pi 的 `agent_start`、`agent_settled`、`tool_execution_*`、`message_update`（仅 `text_delta`）、`message_end`、`input`、`turn_end` 和 compact 事件：**不让模型判断动画，也不产生额外模型请求**。
 
@@ -60,9 +60,11 @@ Pi footer 右侧的 Clawd：跟着 Agent 状态做小动作的官方像素动画
 | `/clawd pause` / `resume` | 停止／恢复自动状态动画 |
 | `/clawd blink` | 眨眼一次（暂停也可用） |
 | `/clawd pet` | 摸一下，随机播放一个开心动作（暂停也可用） |
-| `/clawd play <名称>` | 播放任意一组官方动画，补全列出全部 25 组 |
+| `/clawd play <名称>` | 播放 110 组里的任意一组。补全支持按名称查找，暂停时也可用 |
 | `Ctrl+Alt+C` | 等同 `/clawd pet` |
 | 鼠标点击 Clawd | 等同 `/clawd pet`（仅 fullscreen 模式；点舞台 overlay 同样有效） |
+
+先试 `/clawd play Reading`、`/clawd play TeaSip`、`/clawd play TestPassed`、`/clawd play Sign` 或 `/clawd play DeployRocket`。
 
 偏好作为本会话的扩展条目保存，`/reload` 或恢复会话后保留。命令不调用模型、不发聊天消息、不消耗 token，也不重建编辑器或清除输入草稿。
 
@@ -98,10 +100,11 @@ npm install --legacy-peer-deps
 npm test
 npm run typecheck
 npm run preview
+npm run gallery -- /tmp/pi-cc-clawd-gallery.html
 ```
 
-当前 **127 个测试**通过，覆盖：全部 25 组素材的 base／delta 解码、15 组 footer 动画、8×4 舞台（占位符行号、体型不变性、边框掩码、overlay 生命周期）、触发（工具映射与命令细分、回合收尾、流式说话、长任务换场、夸奖、空闲时钟与动作池、上下文／长回合／睡眠、交互、彩带里程碑）、并行工具的双 mini（4×2、独立 image id、8 fps、两种真实渲染器上恢复整只）、偏好恢复、PNG／文本渲染、footer 尺寸与 fallback，以及 regular/fullscreen 两种真实渲染器上的选择与复制。
+`gallery` 生成可离线打开的动画图库，按名称／类别搜索、按来源筛选，并标注适用的 footer 或舞台尺寸。测试覆盖三套素材的逐帧解码、播放时序、状态触发、并行与暂停语义，以及真实 Pi 渲染器里的 footer 和舞台布局。
 
 ## 版权
 
-非官方粉丝扩展，与 Anthropic 无官方关联；Claude、Clawd 名称和角色归 Anthropic。`assets/official-sprites.json` 包含从 Claude 6.6395.0 只读提取的官方 base＋delta 动画数据；MIT 只覆盖本项目原创代码。详见 [NOTICE](NOTICE) 与 [assets/README.md](assets/README.md)。
+非官方粉丝扩展，与 Anthropic 无官方关联；Claude、Clawd 名称和角色归 Anthropic。官方、社区与本仓库新增的动画分别存放，开源代码的 MIT 许可不覆盖所有素材。来源、改动和各自许可见 [NOTICE](NOTICE) 与 [assets/README.md](assets/README.md)。

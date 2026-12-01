@@ -4,7 +4,7 @@ import path from "node:path";
 import {createHash} from "node:crypto";
 import {load,makeTheme,findPiInstall} from "./helpers.mjs";
 const {drawClawd,ClawdPortrait,SOURCE_COLUMNS,SOURCE_ROWS,CLAWD_COLUMNS,CLAWD_ROWS,TEXT_COLUMNS,TEXT_ROWS,MIN_COLUMNS,MIN_ROWS}=await load("sprite.ts");
-const {FOOTER_SPRITE_NAMES}=await load("official-sprites.ts");
+const {FOOTER_SPRITE_NAMES}=await load("sprite-catalog.ts");
 const RIGHT_INSET=0;
 const {visibleWidth,stripTerminalSequences,setCapabilities,setCellDimensions}=await load("@earendil-works/pi-tui");
 const host=findPiInstall();
@@ -65,7 +65,7 @@ test("hide/reappear refreshes image data without leaving a rendered placement",a
 	assert.equal(first.imageId,next.imageId);assert(next.transmissionGeneration>first.transmissionGeneration);
 });
 
-test("all footer-enabled official frames render through both PNG and generic RGBA text paths",async()=>{
+test("every footer-enabled clip renders through both PNG and generic RGBA text paths",async()=>{
 	caps("kitty");const s={...state("standing"),activity:"working"};const writes=[];
 	const options={placeholders:{write:data=>writes.push(data),fullRedraws:()=>0}};
 	const p=portrait(await makeTheme(),s,32,options);

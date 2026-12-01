@@ -1,7 +1,7 @@
 import type { Theme } from "@earendil-works/pi-coding-agent";
 import { allocateImageId, encodeKitty, getCapabilities, getCellDimensions, Image, rgbColor, type Component } from "@earendil-works/pi-tui";
 import type { ClawdPose, ClawdState } from "./animation.ts";
-import { FOOTER_MAX_CANVAS_ROWS, officialSpriteFrame } from "./official-sprites.ts";
+import { FOOTER_MAX_CANVAS_ROWS, spriteFrame, spriteMetadata } from "./sprite-catalog.ts";
 import { encodeRgbaPng, fitRgba, type Rgba } from "./png.ts";
 
 export const SOURCE_COLUMNS = 24;
@@ -21,6 +21,14 @@ export const TEXT_COLUMNS = SOURCE_COLUMNS / 2;
 export const TEXT_ROWS = SOURCE_ROWS / 4;
 export const MIN_COLUMNS = 28;
 export const MIN_ROWS = 16;
+const FRAME_CACHE_LIMIT = 256;
+
+function cacheFrame<T>(cache: Map<string, T>, key: string, value: T): void {
+	cache.set(key, value);
+	if (cache.size <= FRAME_CACHE_LIMIT) return;
+	const oldest = cache.keys().next().value;
+	if (oldest !== undefined) cache.delete(oldest);
+}
 
 export type Pixel = "body" | "eye" | null;
 export const PIXEL_COLORS: Readonly<Record<Exclude<Pixel, null>, Rgba>> = {
@@ -36,8 +44,8 @@ interface PortraitFrame {
 
 function portraitFrame(state: ClawdState): PortraitFrame {
 	if (state.clip) {
-		const frame = officialSpriteFrame(state.clip.name, state.clip.frame);
-		return { ...frame, key: `official:${frame.name}:${frame.index}` };
+		const frame = spriteFrame(state.clip.name, state.clip.frame);
+		return { ...frame, key: `clip:${frame.name}:${frame.index}` };
 	}
 	return {
 		key: state.pose,
@@ -294,7 +302,7 @@ export class ClawdPortrait implements Component {
 		const cell = getCellDimensions();
 		if (![cell.widthPx, cell.heightPx].every(size => Number.isFinite(size) && size >= 1 && size <= 1024)) return false;
 		if (getCapabilities().images !== "kitty") return false;
-		return portraitFrame(state).height > FOOTER_MAX_CANVAS_ROWS;
+		return !!state.clip && spriteMetadata(state.clip.name).height > FOOTER_MAX_CANVAS_ROWS;
 	}
 
 	private preparePlaceholders(frame: PortraitFrame, cellWidth: number, cellHeight: number): void {
@@ -311,13 +319,7 @@ export class ClawdPortrait implements Component {
 		let png = this.placeholderImages.get(frame.key);
 		if (!png) {
 			png = encodeRgbaPng(frame.pixels, geometry.widthPx, geometry.heightPx, geometry.maxScale).toString("base64");
-			this.placeholderImages.set(frame.key, png);
-			// Bound the cache: the full catalogue has over a thousand frames and
-			// only recently played ones are worth keeping.
-			if (this.placeholderImages.size > 256) {
-				const oldest = this.placeholderImages.keys().next().value;
-				if (oldest !== undefined) this.placeholderImages.delete(oldest);
-			}
+			cacheFrame(this.placeholderImages, frame.key, png);
 		}
 		const key = sizeKey + "/" + frame.key;
 		this.placeholderRenderedKey = key;
@@ -343,8 +345,8 @@ export class ClawdPortrait implements Component {
 		const limit = Math.min(1, 1024 / Math.max(boxWidth, boxHeight));
 		const widthPx = Math.max(1, Math.round(boxWidth * limit));
 		const heightPx = Math.max(1, Math.round(boxHeight * limit));
-		// The original fifteen canvases keep exactly today's footer framing. Only
-		// taller clips may grow into the stage, bounded by the canonical body size.
+		// Footer clips keep their usual framing. Taller clips can use the stage
+		// but never enlarge the canonical body just because there is more room.
 		const footerFit = Math.min((this.columns * cellWidth) / frame.width, (this.rows * cellHeight) / frame.height);
 		const bodyScale = Math.min((this.columns * cellWidth) / SOURCE_COLUMNS, (this.rows * cellHeight) / SOURCE_ROWS);
 		const maxScale = (frame.height <= FOOTER_MAX_CANVAS_ROWS ? footerFit : bodyScale) * limit;
@@ -414,7 +416,7 @@ export class ClawdPortrait implements Component {
 			image = new Image(png.toString("base64"), "image/png", {
 				fallbackColor: text => this.getTheme().fg("dim", text),
 			}, { maxWidthCells: this.columns, maxHeightCells: this.rows, imageId: this.imageId }, { widthPx, heightPx });
-			this.images.set(frame.key, image);
+			cacheFrame(this.images, frame.key, image);
 		}
 		if (this.lastImagePose !== frame.key) {
 			// All poses share one Kitty ID. Re-register cached poses when switching
@@ -439,7 +441,7 @@ export class ClawdPortrait implements Component {
 		const left = " ".repeat(Math.max(0, width - columns - this.inset));
 		const right = " ".repeat(this.inset);
 		const lines: string[] = [];
-		// Four rows is the fixed text-widget budget. Resample taller official
+		// Four rows is the fixed text-widget budget. Resample taller
 		// canvases instead of moving the editor between four and five rows.
 		for (let row = 0; row < TEXT_ROWS; row++) {
 			const topY = Math.floor((row * 2 * frame.height) / (TEXT_ROWS * 2));

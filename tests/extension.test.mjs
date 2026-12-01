@@ -1,15 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { FakeClock,extensionHarness,load } from "./helpers.mjs";
+import { decodePng } from "./png-helpers.mjs";
 const {createClawdExtension}=await load("index.ts");
 const {PREFERENCES_ENTRY}=await load("preferences.ts");
 const {CLAWD_PLACEHOLDER}=await load("footer-adapter.ts");
 const {FALLBACK_ROWS,TEXT_ROWS,CLAWD_COLUMNS,CLAWD_ROWS,OVERLAY_ROWS}=await load("sprite.ts");
 const {visibleWidth}=await load("@earendil-works/pi-tui");
+const {SPRITE_NAMES}=await load("sprite-catalog.ts");
 
 async function setup(mode="tui",withFooter=false) {
 	const h=await extensionHarness(mode);const clock=new FakeClock();
-	createClawdExtension({schedule:clock.schedule,random:()=>0})(h.pi);
+	createClawdExtension({schedule:clock.schedule,random:()=>0,now:()=>clock.time})(h.pi);
 	if(withFooter)h.pi.on("session_start",(_event,ctx)=>ctx.ui.setFooter((tui,theme,data)=>({
 		render(width){return ["model",theme.fg("dim","cwd · main · "+(data.getExtensionStatuses().get("pi-cc-clawd")??""))];},
 		invalidate(){},
@@ -162,7 +164,8 @@ test("bad arguments and no-op controls don't persist entries or disturb other UI
 	const completions=h.commands.get("clawd").getArgumentCompletions("p");assert.deepEqual(completions,[{value:"pause",label:"pause"},{value:"pet",label:"pet"},{value:"play",label:"play"}]);
 	assert.deepEqual(h.commands.get("clawd").getArgumentCompletions("play Dan"),[{value:"play DancingHappy",label:"DancingHappy"}]);
 	assert.deepEqual(h.commands.get("clawd").getArgumentCompletions("play  Dan"),[{value:"play DancingHappy",label:"DancingHappy"}]);
-	assert.equal(h.commands.get("clawd").getArgumentCompletions("play ").length,25);
+	assert.equal(h.commands.get("clawd").getArgumentCompletions("play ").length,SPRITE_NAMES.length);
+	assert.deepEqual(h.commands.get("clawd").getArgumentCompletions("play tea"),[{value:"play TeaSip",label:"TeaSip"}]);
 	await h.emit("session_shutdown");clock.advance(20000);assert.equal(clock.jobs.size,0);
 });
 
@@ -204,7 +207,7 @@ test("streaming text talks, and parallel tools split the footer into minis", asy
 	await h.emitRaw("agent_start");
 	await h.emitRaw("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "text_delta", delta: "hello" } });
 	for (let i = 0; i < 30; i++) { clock.advance(84); h.footer.render(80); }
-	assert.equal(h.tui.overlays.filter(candidate => !candidate.removed).length, 1, "the talking gesture borrows one stage row");
+	assert.equal(h.tui.overlays.filter(candidate => !candidate.removed).length, 0, "the new talking loop stays inside the footer");
 	await h.emitRaw("message_end", { message: { role: "assistant" } });
 	for (let i = 0; i < 20; i++) clock.advance(84);
 	assert.equal(h.tui.overlays.filter(candidate => !candidate.removed).length, 0, "the desk loop needs no stage");
@@ -223,6 +226,46 @@ test("streaming text talks, and parallel tools split the footer into minis", asy
 	h.tui.terminal.output = "";
 	h.footer.render(80);
 	assert.match(h.tui.terminal.output, /,c=8,/, "the full glyph returns once one tool is left");
+	await h.emit("session_shutdown");
+});
+
+test("community clips are playable by name while paused, in both footer and stage", async () => {
+	const { h, clock } = await setup("tui", true); await h.emit("session_start");
+	await h.command("pause");
+	await h.command("play tEasIp");
+	assert.equal(h.notices.length, 0);
+	clock.advance(600);
+	assert.equal(h.footer.render(80).length, 2);
+	assert.equal(h.tui.overlays.filter(candidate => !candidate.removed).length, 0);
+	await h.command("play sIGN");
+	clock.advance(600);
+	const overlay = h.tui.overlays.find(candidate => !candidate.removed);
+	assert(overlay);
+	assert.equal(overlay.options.width, CLAWD_COLUMNS);
+	assert(overlay.component.render(CLAWD_COLUMNS).some(line => line.includes("􎻮")));
+	clock.advance(3000);
+	assert.equal(overlay.removed, true);
+	assert.equal(clock.jobs.size, 0);
+	await h.emit("session_shutdown");
+});
+
+test("a structured bash test exit draws the failure badge, not a generic facepalm", async () => {
+	const { h, clock } = await setup("tui", true); await h.emit("session_start");
+	await h.emitRaw("agent_start");
+	await h.emitRaw("tool_execution_start", { toolCallId: "test", toolName: "Bash", args: { command: "npm test" } });
+	clock.advance(1900);
+	await h.emitRaw("tool_execution_end", { toolCallId: "test", isError: true, result: { structuredContent: { exit_code: 1 } } });
+	clock.advance(180);
+	h.tui.terminal.output = "";
+	assert.equal(h.footer.render(80).length, 2);
+	const data = h.tui.terminal.output.match(/;([A-Za-z0-9+/=]+)\x1b\\/)?.[1];
+	assert(data, "Kitty receives the feedback frame");
+	const png = decodePng(Buffer.from(data, "base64"));
+	let red = false;
+	for (let y = 0; y < png.height; y++) for (let x = 0; x < png.width; x++) {
+		if (png.pixel(x, y).join(",") === "236,119,116,255") red = true;
+	}
+	assert(red, "the output contains the original red cross pixels");
 	await h.emit("session_shutdown");
 });
 

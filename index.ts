@@ -1,12 +1,13 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { ClawdAnimation, type Schedule } from "./animation.ts";
 import { FooterPlacement } from "./footer-adapter.ts";
-import { OFFICIAL_SPRITE_NAMES } from "./official-sprites.ts";
+import { SPRITE_NAMES } from "./sprite-catalog.ts";
 import { PREFERENCES_ENTRY, readPreferences } from "./preferences.ts";
 
 export interface ClawdExtensionOptions {
 	schedule?: Schedule;
 	random?: () => number;
+	now?: () => number;
 }
 
 /** The bash command line, when the host passes one (the name alone cannot tell git from a build). */
@@ -18,6 +19,14 @@ function commandOf(args: unknown): string | undefined {
 		if (typeof value === "string" && value.trim()) return value;
 	}
 	return undefined;
+}
+
+/** Read the shell's structured exit status, not the tool's log text. */
+function exitCodeOf(result: unknown): number | undefined {
+	if (!result || typeof result !== "object" || !("structuredContent" in result)) return undefined;
+	const data = result.structuredContent;
+	if (!data || typeof data !== "object" || !("exit_code" in data)) return undefined;
+	return typeof data.exit_code === "number" && Number.isInteger(data.exit_code) ? data.exit_code : undefined;
 }
 
 /** Export the factory for lifecycle tests without a terminal or a model request. */
@@ -44,6 +53,7 @@ export function createClawdExtension(options: ClawdExtensionOptions = {}) {
 			dispose();
 			if (ctx.mode !== "tui") return;
 			const next = new ClawdAnimation(() => placement?.refresh(), options.schedule, options.random, {
+				now: options.now,
 				contextPercent: () => {
 					try {
 						return ctx.getContextUsage()?.percent ?? null;
@@ -76,7 +86,7 @@ export function createClawdExtension(options: ClawdExtensionOptions = {}) {
 			animation?.agentSettled(event.aborted);
 		});
 		pi.on("tool_execution_start", event => animation?.toolStart(event.toolCallId, event.toolName, commandOf(event.args)));
-		pi.on("tool_execution_end", event => animation?.toolEnd(event.toolCallId, event.isError));
+		pi.on("tool_execution_end", event => animation?.toolEnd(event.toolCallId, event.isError, exitCodeOf(event.result)));
 		pi.on("message_update", event => {
 			if (event.assistantMessageEvent?.type === "text_delta") animation?.speechDelta();
 		});
@@ -100,11 +110,11 @@ export function createClawdExtension(options: ClawdExtensionOptions = {}) {
 		pi.on("session_shutdown", dispose);
 
 		pi.registerCommand("clawd", {
-			description: "Control Clawd: on, off, pause, resume, blink, pet, or play an official animation",
+			description: "Control Clawd: on, off, pause, resume, blink, pet, or play a bundled animation",
 			getArgumentCompletions: (prefix) => {
 				if (prefix.startsWith("play ")) {
 					const name = prefix.slice(5).trimStart().toLowerCase();
-					const items = OFFICIAL_SPRITE_NAMES.filter(value => value.toLowerCase().startsWith(name));
+					const items = SPRITE_NAMES.filter(value => value.toLowerCase().startsWith(name));
 					return items.length ? items.map(value => ({ value: "play " + value, label: value })) : null;
 				}
 				const items = ["on", "off", "pause", "resume", "blink", "pet", "play"].filter((value) => value.startsWith(prefix));
@@ -115,12 +125,12 @@ export function createClawdExtension(options: ClawdExtensionOptions = {}) {
 				const state = animation.getState();
 				const preferences = { enabled: state.enabled, motion: state.motion };
 				const input = args.trim();
-				if (input.startsWith("play")) {
-					const requested = input.slice(4).trim();
-					const name = OFFICIAL_SPRITE_NAMES.find(value => value.toLowerCase() === requested.toLowerCase());
+				if (/^play(?:\s|$)/.test(input)) {
+					const requested = input.slice(4).trim().toLowerCase();
+					const name = SPRITE_NAMES.find(value => value.toLowerCase() === requested);
 					if (!name) {
-						ctx.ui.notify("Usage: /clawd play <animation>; e.g. /clawd play DancingHappy", "info");
-					} else if (!animation.playOfficial(name)) {
+						ctx.ui.notify("Usage: /clawd play <animation>; e.g. /clawd play TeaSip", "info");
+					} else if (!animation.playClip(name)) {
 						ctx.ui.notify(animation.getState().enabled ? "Clawd is not ready yet; try again after startup." : "Enable Clawd before playing an animation.", "info");
 					}
 					return;

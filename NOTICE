@@ -16,3 +16,23 @@ and rasterized locally from that catalogue.
 The MIT license covers this project's original code only, not Anthropic's
 trademarks, character rights, or official animation data. See assets/README.md
 for source and integrity information.
+
+Community animation data (assets/community-sprites.json)
+---------------------------------------------------------
+
+- 76 scenes: Clawd 400 by 风花叶 — CC BY 4.0 — https://github.com/khiqwq/clawd-400
+  License: https://creativecommons.org/licenses/by/4.0/
+  Changes: sampled the exact 40×40 pixel grids from the published GIFs,
+  cropped transparent margins on a per-clip basis, assigned catalogue names,
+  and encoded indexed base/delta frames. Original frame durations are kept.
+  Source revision: a06aef40b8e15a1049c6c94052c51922a5bdefa4.
+- Reading and Sign: Copyright (c) 2026 Tespera — https://github.com/Tespera/clawd-crab
+  See assets/LICENSE-TESPERA.txt. Only the two original additions are adapted;
+  no official sprites were imported from that repository. Reading was converted
+  to the common format and Sign was composed with a fixed question-mark board
+  on the TUI grid. Source revision: 3423161f4f9673bd89b68ef19be7fbcb59f395b0.
+
+These notices concern only the contributors' files and additions. They grant
+no rights in Anthropic's character, original artwork, trademarks, or branding.
+The seven new sprite designs in assets/original-sprites.json were drawn for
+this project; the underlying Clawd character remains Anthropic's.
