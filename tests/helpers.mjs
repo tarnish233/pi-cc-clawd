@@ -87,6 +87,7 @@ export async function extensionHarness(mode = "tui", baseFactory) {
 	const notices = [];
 	const statuses = new Map();
 	const widgets = new Map();
+	const terminalInputs = new Set();
 	let footerFactory;
 	let footer;
 	let footerSets = 0;
@@ -107,6 +108,10 @@ export async function extensionHarness(mode = "tui", baseFactory) {
 			get theme() { return env.theme; },
 			getEditorComponent: () => baseFactory,
 			getEditorText: () => editor.getText(),
+			onTerminalInput(handler) {
+				terminalInputs.add(handler);
+				return () => terminalInputs.delete(handler);
+			},
 			setEditorComponent: forbidden,
 			notify: (...args) => notices.push(args),
 			setEditorText: forbidden,
@@ -132,7 +137,7 @@ export async function extensionHarness(mode = "tui", baseFactory) {
 		registerTool: forbidden, sendUserMessage: forbidden, sendMessage: forbidden,
 	};
 	return {
-		...env, ctx, pi, entries, notices, commands, statuses, widgets, footerData,
+		...env, ctx, pi, entries, notices, commands, statuses, widgets, footerData, terminalInputs,
 		get editor() { return editor; },
 		get editorSets() { return editorSets; },
 		get footer() { return footer; },
@@ -144,6 +149,14 @@ export async function extensionHarness(mode = "tui", baseFactory) {
 			await this.emitRaw(name,event);
 			// Match AgentSession.bindExtensions: resource discovery follows all startup handlers.
 			if (name === "session_start") await this.emitRaw("resources_discover",{cwd:root,reason:"startup"});
+		},
+		key(data, target = editor) {
+			for (const handler of terminalInputs) {
+				const result = handler(data);
+				if (result?.consume) return;
+				data = result?.data ?? data;
+			}
+			target.handleInput(data);
 		},
 		async command(args = "") { await commands.get("clawd").handler(args,ctx); },
 		resetEditor() { footer?.dispose?.(); footer = undefined; footerFactory = undefined; },

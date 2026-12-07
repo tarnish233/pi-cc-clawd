@@ -20,7 +20,7 @@ const clips = SPRITE_NAMES.map(name => {
 		const png = encodeRgbaPng(spriteFrame(name, i).pixels, width, rows * cell.h, stage ? bodyScale : undefined);
 		return [png.toString("base64"), spriteFrameMs(meta, i)];
 	});
-	return { name, origin: meta.origin, category: meta.category, rows, frames, url: meta.url };
+	return { name, origin: meta.origin, category: meta.category, rows, frames, url: meta.url, clawd400: meta.clawd400 };
 });
 
 const data = JSON.stringify(clips).replaceAll("<", "\\u003c");
@@ -38,8 +38,8 @@ article{border:1px solid #393d41;border-radius:9px;padding:.65rem;display:grid;g
 footer{display:flex;flex-wrap:wrap;gap:.5em;align-items:center}button{cursor:pointer}code{color:#e7a58f}pre{white-space:pre-wrap;color:#aba5a1}
 </style>
 <h1>pi-cc-clawd · 动画图库</h1>
-<p>一次只播放一个动画。Pi 中用 <code>/clawd play 动画名</code> 播放一次完整动作。</p>
-<div class="controls"><input id="query" type="search" aria-label="搜索动画" placeholder="搜索动画或类别">
+<p>一次只播放一个动画。Pi 中可用 <code>/clawd play 动画名</code>，或按 Clawd 400 的原名和编号播放，例如 <code>/clawd play #200</code>。</p>
+<div class="controls"><input id="query" type="search" aria-label="搜索动画" placeholder="搜索名称、类别或编号">
 <select id="origin" aria-label="素材来源"><option value="">全部来源</option><option value="official">官方</option><option value="community">社区</option><option value="original">原创</option></select>
 <small id="count" role="status"></small></div>
 <main></main>
@@ -52,6 +52,7 @@ ${escaped("../assets/LICENSE-TESPERA.txt")}</pre></details>
 const clips = JSON.parse(document.querySelector('#clips').textContent);
 const [query, origin, count, grid] = ['#query', '#origin', '#count', 'main'].map(id => document.querySelector(id));
 const labels = { official: '官方', community: '社区', original: '原创' };
+const sourceNumber = source => '#' + String(source.id).padStart(3, '0');
 let playing;
 function stop() {
   if (!playing) return;
@@ -73,6 +74,7 @@ const cards = clips.map(clip => {
   img.alt = clip.name;
   make('strong', clip.name, card);
   make('small', labels[clip.origin] + ' · ' + clip.category + ' · 8×' + clip.rows, card);
+  if (clip.clawd400) make('small', sourceNumber(clip.clawd400) + ' · ' + clip.clawd400.slug, card);
   const controls = make('footer', null, card);
   const button = make('button', '播放', controls); button.type = 'button';
   if (clip.url) {
@@ -103,7 +105,9 @@ function filter() {
   const term = query.value.trim().toLowerCase();
   let shown = 0;
   for (const [i, clip] of clips.entries()) {
-    const matches = (!origin.value || clip.origin === origin.value) && (clip.name + ' ' + clip.category).toLowerCase().includes(term);
+    const { name, category, clawd400 } = clip;
+    const keywords = [name, category, ...(clawd400 ? [clawd400.slug, sourceNumber(clawd400), '#' + clawd400.id] : [])];
+    const matches = (!origin.value || clip.origin === origin.value) && keywords.some(value => value.toLowerCase().includes(term));
     cards[i].hidden = !matches;
     if (matches) shown++;
   }

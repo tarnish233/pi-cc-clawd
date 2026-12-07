@@ -1,11 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { load,makeEditorEnvironment } from "./helpers.mjs";
+import { FakeClock,load,makeEditorEnvironment } from "./helpers.mjs";
 const { TuiAltScreen,TuiMainScreen,VStack,stripTerminalSequences,setCapabilities,setCellDimensions }=await load("@earendil-works/pi-tui");
 const { CustomEditor }=await load("@earendil-works/pi-coding-agent");
 const { ClawdPortrait,FALLBACK_COLUMNS,FALLBACK_ROWS,TEXT_ROWS }=await load("sprite.ts");
-const { FooterPlacement,CLAWD_FOOTER_KEY,CLAWD_PLACEHOLDER }=await load("footer-adapter.ts");
+const { FooterPlacement,CLAWD_FOOTER_KEY,CLAWD_PLACEHOLDER,EDIT_STAGE_GRACE_MS }=await load("footer-adapter.ts");
 const { ClawdAnimation }=await load("animation.ts");
+const { spriteFrame }=await load("sprite-catalog.ts");
+const { encodeRgbaPng }=await load("png.ts");
 
 class Terminal {
 	columns=80;
@@ -123,6 +125,75 @@ for(const fullscreen of [false,true]) {
 			assert(waving[wavingFooter-2].includes("\u{10eeee}"));assert(waving[wavingFooter-2].includes("─"));
 			assert(!waving[wavingFooter-3].includes("\u{10eeee}"));
 		}finally{tui.stop();}
+	});
+}
+
+for (const fullscreen of [false, true]) {
+	test(`real ${fullscreen ? "fullscreen" : "regular"} renderer shows native compact art only while editing`, async () => {
+		const env = await makeEditorEnvironment(); setCellDimensions({ widthPx: 9, heightPx: 18 });
+		const terminal = new Terminal();
+		const tui = fullscreen ? new TuiAltScreen(terminal, false, undefined, { copyOnSelect: false }) : new TuiMainScreen(terminal);
+		const editor = new CustomEditor(tui, env.editorTheme, env.keybindings, { embedWorkingStatus: true });
+		const clock = new FakeClock();
+		const animation = new ClawdAnimation(() => placement.refresh(), clock.schedule, () => 0, { now: () => clock.time });
+		let footer;
+		const statuses = new Map();
+		const footerData = { getExtensionStatuses: () => new Map(statuses) };
+		const ctx = { ui: {
+			get theme() { return env.theme; },
+			getEditorText: () => editor.getText(),
+			onTerminalInput: handler => tui.addInputListener(handler),
+			setFooter(factory) { footer = factory?.(tui, env.theme, footerData); },
+			setStatus(key, text) { if (text === undefined) statuses.delete(key); else statuses.set(key, text); },
+			setWidget() {},
+		} };
+		const placement = new FooterPlacement(ctx, animation, () => clock.time);
+		placement.prepare();
+		ctx.ui.setFooter(() => ({ render: () => ["model", "cwd · " + (statuses.get(CLAWD_FOOTER_KEY) ?? "")], invalidate() {} }));
+		placement.mountDefault(); animation.start();
+		const children = [editor, footer];
+		if (fullscreen) tui.setLayoutRoot(new VStack(children)); else for (const child of children) tui.addChild(child);
+		tui.setFocus(editor); tui.start();
+		const press = async data => { terminal.input(data); await Promise.resolve(); tui.renderNow(); };
+		const checkCompact = () => {
+			assert.equal(tui.hasOverlay(), false);
+			const screen = fullscreen ? tui.getScreenLines() : tui.captureRenderState().previousLines;
+			const top = screen.findIndex(line => stripTerminalSequences(line).startsWith("model"));
+			assert(top >= editor.render(terminal.columns).length);
+			assert.deepEqual(screen.flatMap((line, row) => line.includes("\u{10eeee}") ? [row] : []), [top, top + 1]);
+		};
+		try {
+			editor.setText("abc"); tui.renderNow();
+			animation.agentStart(); clock.advance(1_000); tui.renderNow();
+			assert.equal(tui.hasOverlay(), true);
+			await press("\x1b[D"); assert.equal(tui.hasOverlay(), true, "moving only the cursor does not compact");
+			const before = animation.getState();
+			const jobs = [...clock.jobs.keys()];
+			terminal.output = "";
+			await press("你"); assert.equal(editor.getText(), "ab你c"); checkCompact();
+			assert.equal(before.clip.name, "LaptopFront");
+			const substitute = animation.getState(true).clip;
+			assert.equal(substitute.name, "Desktop");
+			const { pixels, width, height } = spriteFrame(substitute.name, substitute.frame);
+			const native = encodeRgbaPng(pixels, 72, 72, Math.min(72 / width, 36 / height)).toString("base64");
+			assert(terminal.output.includes(native), "Kitty receives the compact clip, not a shrunken tall frame");
+			assert.deepEqual(animation.getState(), before, "the first key does not switch or restart playback");
+			assert.deepEqual([...clock.jobs.keys()], jobs, "layout does not arm another timer");
+
+			clock.advance(700); await press("\x7f"); assert.equal(editor.getText(), "abc"); checkCompact();
+			clock.advance(700); tui.renderNow(); checkCompact();
+			assert.notDeepEqual(animation.getState().clip, before.clip, "the animation kept playing while typing");
+			clock.advance(EDIT_STAGE_GRACE_MS - 700 + 250); tui.renderNow();
+			assert.equal(tui.hasOverlay(), true, "the stage returns even with a draft still present");
+
+			await press("\x1b[200~好\n第二行\x1b[201~"); assert.equal(editor.getText(), "ab好\n第二行c"); checkCompact();
+			await press("\r"); assert.equal(editor.getText(), "");
+			assert.equal(tui.hasOverlay(), true, "submission ends the layout guard immediately");
+			assert.equal(animation.getState().clip.name, before.clip.name);
+			assert.equal(tui.getFocusedComponent(), editor);
+		} finally {
+			placement.dispose(); animation.dispose(); tui.stop();
+		}
 	});
 }
 

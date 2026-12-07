@@ -1,7 +1,7 @@
 {
   "name": "pi-cc-clawd",
-  "version": "0.9.0",
-  "description": "An animated 8×2 Clawd with 110 pixel-art clips and Agent-state reactions in Pi's two-line footer.",
+  "version": "0.10.0",
+  "description": "An animated 8×2 Clawd with 122 pixel-art clips and Agent-state reactions in Pi's two-line footer.",
   "author": "tarnish233",
   "type": "module",
   "license": "MIT",

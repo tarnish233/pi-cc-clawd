@@ -1,5 +1,5 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { getCapabilities, stripTerminalSequences, truncateToWidth, visibleWidth, type Component, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { getCapabilities, getKeybindings, isKeyRelease, stripTerminalSequences, truncateToWidth, visibleWidth, type Component, type TUI, type TuiMouseEvent } from "@earendil-works/pi-tui";
 import type { ClawdAnimation } from "./animation.ts";
 import {
 	hasFooterPlaceholder,
@@ -56,6 +56,8 @@ export const GLYPH_RIGHT_MARGIN = 1;
  * rather than covering footer text.
  */
 export const STANDALONE_MIN_COLUMNS = 110;
+/** A brief pause between keystrokes should not make the sprite jump in and out. */
+export const EDIT_STAGE_GRACE_MS = 1_200;
 
 /** Preserve footer text, but use the actual image's physical width for right alignment. */
 export function rightAlignGlyph(line: string, glyph: string, width: number): string {
@@ -230,8 +232,15 @@ export class FooterPlacement {
 	private overlayHandle: { hide(): void } | undefined;
 	private overlayRow: number | undefined;
 	private overlayHeight = 0;
+	private unobserveEditor: (() => void) | undefined;
+	private compactUntil = 0;
+	private compactDisplay = false;
 
-	constructor(private readonly ctx: ExtensionContext, private readonly animation: ClawdAnimation) {
+	constructor(
+		private readonly ctx: ExtensionContext,
+		private readonly animation: ClawdAnimation,
+		private readonly now: () => number = Date.now,
+	) {
 		this.originalSetFooter = ctx.ui.setFooter;
 	}
 
@@ -269,9 +278,18 @@ export class FooterPlacement {
 		if (this.disposed) return;
 		if (this.capturedFooter) this.mount("footer");
 		else this.mount("widget");
+		this.observeEditor();
+	}
+
+	/** The idle bag checks the live deadline before drawing its next clip. */
+	editorLimitsClips(): boolean {
+		return !this.disposed && this.now() < this.compactUntil;
 	}
 
 	refresh(): void {
+		// Switch the displayed clip and the overlay on the same frame refresh.
+		// Active playback supplies the clock; editing never starts a new timer.
+		this.compactDisplay = this.editorLimitsClips();
 		const enabled = this.animation.getState().enabled;
 		if (!enabled) {
 			if (this.footerFace) this.footerFace.resetUpload();
@@ -288,6 +306,8 @@ export class FooterPlacement {
 	dispose(): void {
 		if (this.disposed) return;
 		this.disposed = true;
+		this.unobserveEditor?.();
+		this.unobserveEditor = undefined;
 		this.hideOverlay();
 		this.hideInlineOverlay();
 		this.overlayTui = undefined;
@@ -376,6 +396,40 @@ export class FooterPlacement {
 			this.fallbackQueued = false;
 			if (!this.disposed && this.mounted !== "widget") this.mount("widget");
 		});
+	}
+
+	/** Watch actual changes to the main draft, not generic terminal activity. */
+	private observeEditor(): void {
+		const ui = this.ctx.ui;
+		if (this.unobserveEditor || typeof ui.onTerminalInput !== "function") return;
+		let pending: (() => void) | undefined;
+		const unsubscribe = ui.onTerminalInput((data): undefined => {
+			pending?.(); // Flush between keys delivered in the same input chunk.
+			if (!this.mounted || isKeyRelease(data)) return;
+			const keys = getKeybindings();
+			if (keys.matches(data, "tui.editor.historyPrevious") || keys.matches(data, "tui.editor.historyNext")
+				|| keys.matches(data, "tui.editor.cursorUp") || keys.matches(data, "tui.editor.cursorDown")) return;
+			const before = ui.getEditorText();
+			// Only keys that can empty the draft end the guard; a plain delete keeps it.
+			const canClear = keys.matches(data, "tui.input.submit") || keys.matches(data, "app.message.followUp")
+				|| keys.matches(data, "tui.input.copy") || keys.matches(data, "app.interrupt");
+			const check = () => {
+				if (pending !== check) return;
+				pending = undefined;
+				if (!this.mounted) return;
+				const after = ui.getEditorText();
+				if (after === before) return;
+				const editing = !!after || !canClear;
+				this.compactUntil = editing ? this.now() + EDIT_STAGE_GRACE_MS : 0;
+				if (this.compactDisplay !== editing) this.refresh();
+			};
+			pending = check;
+			queueMicrotask(check);
+		});
+		this.unobserveEditor = () => {
+			pending = undefined;
+			unsubscribe();
+		};
 	}
 
 	/**
@@ -495,7 +549,7 @@ export class FooterPlacement {
 			this.portrait?.dispose();
 			const placeholders = { write: (data: string) => tui.terminal.write(data), fullRedraws: () => tui.fullRedraws };
 			this.portrait = new ClawdPortrait(
-				() => this.animation.getState(), () => this.ctx.ui.theme, () => tui.terminal.rows,
+				() => this.animation.getState(this.compactDisplay), () => this.ctx.ui.theme, () => tui.terminal.rows,
 				kind === "widget"
 					? { columns: FALLBACK_COLUMNS, rows: FALLBACK_ROWS }
 					: kind === "inline"
@@ -523,7 +577,7 @@ export class FooterPlacement {
 		const placeholders = { write: (data: string) => tui.terminal.write(data), fullRedraws: () => tui.fullRedraws };
 		return new ClawdPortrait(
 			() => {
-				const state = this.animation.getState();
+				const state = this.animation.getState(this.compactDisplay);
 				const mini = state.minis?.[slot];
 				return mini
 					? { ...state, clip: { name: mini.name, frame: mini.frame }, minis: undefined }

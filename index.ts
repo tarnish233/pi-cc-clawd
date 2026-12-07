@@ -1,8 +1,9 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { ClawdAnimation, type Schedule } from "./animation.ts";
 import { FooterPlacement } from "./footer-adapter.ts";
-import { SPRITE_NAMES } from "./sprite-catalog.ts";
+import { SPRITE_NAMES, spriteMetadata } from "./sprite-catalog.ts";
 import { PREFERENCES_ENTRY, readPreferences } from "./preferences.ts";
+import { todoResultCue } from "./todo-feedback.ts";
 
 export interface ClawdExtensionOptions {
 	schedule?: Schedule;
@@ -10,23 +11,31 @@ export interface ClawdExtensionOptions {
 	now?: () => number;
 }
 
-/** The bash command line, when the host passes one (the name alone cannot tell git from a build). */
-function commandOf(args: unknown): string | undefined {
-	if (!args || typeof args !== "object") return undefined;
-	const record = args as Record<string, unknown>;
-	for (const key of ["command", "cmd"]) {
-		const value = record[key];
-		if (typeof value === "string" && value.trim()) return value;
+const PLAY_OPTIONS = SPRITE_NAMES.map(name => {
+	const keys = [name.toLowerCase()];
+	const source = spriteMetadata(name).clawd400;
+	if (source) {
+		const id = String(source.id);
+		const padded = id.padStart(3, "0");
+		keys.push(source.slug, id, `#${id}`);
+		if (padded !== id) keys.push(padded, `#${padded}`);
 	}
-	return undefined;
+	return { name, keys };
+});
+
+function playTerm(value: string): string {
+	return value.trim().toLowerCase();
 }
 
-/** Read the shell's structured exit status, not the tool's log text. */
-function exitCodeOf(result: unknown): number | undefined {
-	if (!result || typeof result !== "object" || !("structuredContent" in result)) return undefined;
+/** Only the shell's structured result can produce an exit verdict or publish receipt. */
+function shellOutcome(result: unknown): { exitCode?: number; output?: string } {
+	if (!result || typeof result !== "object" || !("structuredContent" in result)) return {};
 	const data = result.structuredContent;
-	if (!data || typeof data !== "object" || !("exit_code" in data)) return undefined;
-	return typeof data.exit_code === "number" && Number.isInteger(data.exit_code) ? data.exit_code : undefined;
+	if (!data || typeof data !== "object") return {};
+	return {
+		exitCode: "exit_code" in data && typeof data.exit_code === "number" && Number.isInteger(data.exit_code) ? data.exit_code : undefined,
+		output: "output" in data && typeof data.output === "string" ? data.output : undefined,
+	};
 }
 
 /** Export the factory for lifecycle tests without a terminal or a model request. */
@@ -35,6 +44,7 @@ export function createClawdExtension(options: ClawdExtensionOptions = {}) {
 		let animation: ClawdAnimation | undefined;
 		let placement: FooterPlacement | undefined;
 		let mountedAnimation: ClawdAnimation | undefined;
+		let reloaded = false;
 
 		const dispose = (): void => {
 			animation?.dispose();
@@ -49,11 +59,13 @@ export function createClawdExtension(options: ClawdExtensionOptions = {}) {
 			handler: () => { animation?.pet(); },
 		});
 
-		pi.on("session_start", (_event, ctx) => {
+		pi.on("session_start", (event, ctx) => {
 			dispose();
 			if (ctx.mode !== "tui") return;
+			reloaded = event.reason === "reload";
 			const next = new ClawdAnimation(() => placement?.refresh(), options.schedule, options.random, {
 				now: options.now,
+				compactIdle: () => placement?.editorLimitsClips() ?? false,
 				contextPercent: () => {
 					try {
 						return ctx.getContextUsage()?.percent ?? null;
@@ -66,7 +78,7 @@ export function createClawdExtension(options: ClawdExtensionOptions = {}) {
 			animation = next;
 			// Capture only a later custom footer factory. pi-cc-clawd must precede
 			// pi-cc-extensions for this native integration; otherwise we use a widget.
-			placement = new FooterPlacement(ctx, next);
+			placement = new FooterPlacement(ctx, next, options.now);
 			placement.prepare();
 		});
 
@@ -77,7 +89,7 @@ export function createClawdExtension(options: ClawdExtensionOptions = {}) {
 			if (ctx.mode !== "tui" || !next || !placement || mountedAnimation === next) return;
 			placement.mountDefault();
 			mountedAnimation = next;
-			next.start();
+			next.start(reloaded);
 		});
 
 		pi.on("agent_start", () => animation?.agentStart());
@@ -85,13 +97,27 @@ export function createClawdExtension(options: ClawdExtensionOptions = {}) {
 			animation?.refreshContext();
 			animation?.agentSettled(event.aborted);
 		});
-		pi.on("tool_execution_start", event => animation?.toolStart(event.toolCallId, event.toolName, commandOf(event.args)));
-		pi.on("tool_execution_end", event => animation?.toolEnd(event.toolCallId, event.isError, exitCodeOf(event.result)));
+		pi.on("ui_prompt_start", () => animation?.uiPromptStart());
+		pi.on("ui_prompt_end", () => animation?.uiPromptEnd());
+		pi.on("tool_execution_start", event => animation?.toolStart(event.toolCallId, event.toolName, event.args, event.parentToolCallId));
+		pi.on("tool_execution_end", event => {
+			if (!animation) return;
+			const ran = typeof event.durationMs === "number" && Number.isFinite(event.durationMs) && event.durationMs >= 0;
+			const cue = !event.isError && event.toolName?.toLowerCase() === "todo" ? todoResultCue(event.result) : undefined;
+			const { exitCode, output } = shellOutcome(event.result);
+			animation.toolEnd(event.toolCallId, event.isError, exitCode, { ran, cue, shellOutput: output });
+		});
 		pi.on("message_update", event => {
-			if (event.assistantMessageEvent?.type === "text_delta") animation?.speechDelta();
+			switch (event.assistantMessageEvent?.type) {
+				case "thinking_start":
+				case "thinking_delta": animation?.setWorkingPhase("thinking"); break;
+				case "text_delta": animation?.setWorkingPhase("speaking"); break;
+				case "thinking_end": animation?.finishWorkingPhase("thinking"); break;
+				case "text_end": animation?.finishWorkingPhase("speaking"); break;
+			}
 		});
 		pi.on("message_end", event => {
-			if (event.message.role === "assistant") animation?.speechEnd();
+			if (event.message.role === "assistant") animation?.setWorkingPhase("generating");
 		});
 		pi.on("input", event => animation?.userInput(event.text));
 		pi.on("turn_end", event => {
@@ -113,9 +139,9 @@ export function createClawdExtension(options: ClawdExtensionOptions = {}) {
 			description: "Control Clawd: on, off, pause, resume, blink, pet, or play a bundled animation",
 			getArgumentCompletions: (prefix) => {
 				if (prefix.startsWith("play ")) {
-					const name = prefix.slice(5).trimStart().toLowerCase();
-					const items = SPRITE_NAMES.filter(value => value.toLowerCase().startsWith(name));
-					return items.length ? items.map(value => ({ value: "play " + value, label: value })) : null;
+					const term = playTerm(prefix.slice(5));
+					const items = PLAY_OPTIONS.filter(({ keys }) => keys.some(key => key.startsWith(term)));
+					return items.length ? items.map(({ name }) => ({ value: "play " + name, label: name })) : null;
 				}
 				const items = ["on", "off", "pause", "resume", "blink", "pet", "play"].filter((value) => value.startsWith(prefix));
 				return items.length ? items.map((value) => ({ value, label: value })) : null;
@@ -126,10 +152,10 @@ export function createClawdExtension(options: ClawdExtensionOptions = {}) {
 				const preferences = { enabled: state.enabled, motion: state.motion };
 				const input = args.trim();
 				if (/^play(?:\s|$)/.test(input)) {
-					const requested = input.slice(4).trim().toLowerCase();
-					const name = SPRITE_NAMES.find(value => value.toLowerCase() === requested);
+					const requested = playTerm(input.slice(4));
+					const name = PLAY_OPTIONS.find(({ keys }) => keys.includes(requested))?.name;
 					if (!name) {
-						ctx.ui.notify("Usage: /clawd play <animation>; e.g. /clawd play TeaSip", "info");
+						ctx.ui.notify("Usage: /clawd play <name, Clawd 400 slug, or #ID>; e.g. /clawd play dev_todo", "info");
 					} else if (!animation.playClip(name)) {
 						ctx.ui.notify(animation.getState().enabled ? "Clawd is not ready yet; try again after startup." : "Enable Clawd before playing an animation.", "info");
 					}

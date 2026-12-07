@@ -35,6 +35,7 @@ export interface SpriteMetadata extends Timing {
 	readonly height: number;
 	readonly frameCount: number;
 	readonly url?: string;
+	readonly clawd400?: { readonly id: number; readonly slug: string };
 }
 
 export interface SpriteFrame {
@@ -53,6 +54,8 @@ interface Entry {
 
 const catalogue = new Map<string, Entry>();
 const TRANSPARENT = 255;
+// The importer builds this canonical gallery path from the pinned manifest.
+const CLAWD_400_ENTRY = /^https:\/\/khiqwq\.github\.io\/clawd-400\/g\/(\d{3})-([a-z0-9_]+)\.html$/;
 
 function loadPack<Name extends SpriteName>(origin: SpriteOrigin): readonly Name[] {
 	const data = JSON.parse(readFileSync(new URL("./assets/" + origin + "-sprites.json", import.meta.url), "utf8")) as Record<Name, SpriteData>;
@@ -66,11 +69,13 @@ function loadPack<Name extends SpriteName>(origin: SpriteOrigin): readonly Name[
 		if (loop && (!loop.every(Number.isInteger) || loop[0] < 0 || loop[1] < loop[0] || loop[1] >= frameCount)) {
 			throw new Error("Invalid Clawd loop range: " + name);
 		}
+		const source = origin === "community" ? url?.match(CLAWD_400_ENTRY) : undefined;
 		catalogue.set(name, {
 			data: data[name],
 			metadata: { name, origin, category: cat, width: w, height: h, frameCount,
 				...(fps !== undefined ? { fps } : {}), ...(durationsMs ? { durationsMs } : {}),
-				...(loop ? { loop } : {}), ...(url ? { url } : {}) },
+				...(loop ? { loop } : {}), ...(url ? { url } : {}),
+				...(source ? { clawd400: { id: Number(source[1]), slug: source[2]! } } : {}) },
 		});
 	}
 	return names;
@@ -83,8 +88,11 @@ export const SPRITE_NAMES: readonly SpriteName[] = [...OFFICIAL_SPRITE_NAMES, ..
 
 /** Canvases at or below this height keep the original footer-only framing. */
 export const FOOTER_MAX_CANVAS_ROWS = 18;
-export const FOOTER_SPRITE_NAMES = SPRITE_NAMES.filter(name => spriteMetadata(name).height <= FOOTER_MAX_CANVAS_ROWS);
-export const STAGE_SPRITE_NAMES = SPRITE_NAMES.filter(name => spriteMetadata(name).height > FOOTER_MAX_CANVAS_ROWS);
+export function isFooterSprite(name: SpriteName): boolean {
+	return spriteMetadata(name).height <= FOOTER_MAX_CANVAS_ROWS;
+}
+export const FOOTER_SPRITE_NAMES = SPRITE_NAMES.filter(isFooterSprite);
+export const STAGE_SPRITE_NAMES = SPRITE_NAMES.filter(name => !isFooterSprite(name));
 
 export function isSpriteName(value: string): value is SpriteName {
 	return catalogue.has(value);

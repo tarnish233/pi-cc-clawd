@@ -5,9 +5,9 @@ import { decodePng } from "./png-helpers.mjs";
 const {createClawdExtension}=await load("index.ts");
 const {PREFERENCES_ENTRY}=await load("preferences.ts");
 const {CLAWD_PLACEHOLDER}=await load("footer-adapter.ts");
-const {FALLBACK_ROWS,TEXT_ROWS,CLAWD_COLUMNS,CLAWD_ROWS,OVERLAY_ROWS}=await load("sprite.ts");
+const {TEXT_ROWS,CLAWD_COLUMNS,OVERLAY_ROWS}=await load("sprite.ts");
 const {visibleWidth}=await load("@earendil-works/pi-tui");
-const {SPRITE_NAMES}=await load("sprite-catalog.ts");
+const {SPRITE_NAMES,spriteMetadata,spriteFrameMs}=await load("sprite-catalog.ts");
 
 async function setup(mode="tui",withFooter=false) {
 	const h=await extensionHarness(mode);const clock=new FakeClock();
@@ -19,25 +19,34 @@ async function setup(mode="tui",withFooter=false) {
 	return {h,clock};
 }
 
+function imageUpload(h) {
+	h.tui.terminal.output = "";
+	h.footer.render(80);
+	const png = h.tui.terminal.output.match(/\x1b_G[^;]*;([A-Za-z0-9+/=]+)\x1b\\/)?.[1];
+	assert(png, "the rendered frame must upload a Kitty PNG");
+	return png;
+}
+
 test("factory only registers hooks; startup captures later footer without changing the editor",async()=>{
 	const {h,clock}=await setup("tui",true);assert.equal(clock.jobs.size,0);assert.equal(h.footerSets,0);
 	await h.emit("session_start");assert.equal(clock.jobs.size,1);assert.equal(h.footerSets,1);assert.equal(h.editorSets,0);
+	assert.equal(h.terminalInputs.size,1);
 	assert.equal(h.editor.render(80).length,3);assert.equal(h.widget,undefined);
 	const lines=h.footer.render(80);assert.equal(lines.length,2);assert(lines[0].startsWith("model"));
 	assert(lines[0].includes("\u{10eeee}"));assert(lines.every(line=>!line.includes("\x1b_G")));assert(!lines[1].includes(CLAWD_PLACEHOLDER));const {visibleWidth}=await load("@earendil-works/pi-tui");
 	assert.equal(visibleWidth(lines[0].slice(0,lines[0].indexOf("\u{10eeee}"))),71);
 	assert.match(h.tui.terminal.output,/a=T,U=1/);
-	await h.emit("session_shutdown");assert.equal(clock.jobs.size,0);assert.equal(h.statuses.size,0);
+	await h.emit("session_shutdown");assert.equal(clock.jobs.size,0);assert.equal(h.statuses.size,0);assert.equal(h.terminalInputs.size,0);
 });
 
 for(const mode of ["rpc","print","json"]) {
 	test(mode+" mode has no rendering, timers, footer or editor changes",async()=>{
 		const {h,clock}=await setup(mode);await h.emit("session_start");await h.command("on");await h.emit("session_shutdown");
-		assert.equal(h.footerSets,0);assert.equal(clock.jobs.size,0);assert.equal(h.entries.length,0);assert.equal(h.tui.renders,0);assert.equal(h.widget,undefined);
+		assert.equal(h.footerSets,0);assert.equal(clock.jobs.size,0);assert.equal(h.entries.length,0);assert.equal(h.tui.renders,0);assert.equal(h.widget,undefined);assert.equal(h.terminalInputs.size,0);
 	});
 }
 
-test("without a captured footer the glyph sits inside the editor lines and reserves no row",async()=>{
+test("without a captured footer the glyph sits over the native footer and reserves no row",async()=>{
 	const {h,clock}=await setup();await h.emit("session_start");
 	assert.equal(h.editorSets,0);assert.equal(h.editor.render(80).length,3);assert.equal(h.footerSets,0);
 	assert.equal(h.widget.placement,"belowEditor");
@@ -108,8 +117,8 @@ test("paused mascot stays in footer with no autonomous redraws; manual blink is 
 
 test("reload restores preferences and doesn't duplicate timers or wrappers",async()=>{
 	const {h,clock}=await setup("tui",true);await h.emit("session_start");await h.command("pause");
-	await h.emit("session_shutdown");h.resetEditor();await h.emit("session_start",{reason:"reload"});
-	assert.equal(h.footer.render(80).length,2);assert.equal(clock.jobs.size,0);assert.equal(h.editorSets,0);
+	await h.emit("session_shutdown");assert.equal(h.terminalInputs.size,0);h.resetEditor();await h.emit("session_start",{reason:"reload"});
+	assert.equal(h.footer.render(80).length,2);assert.equal(clock.jobs.size,0);assert.equal(h.editorSets,0);assert.equal(h.terminalInputs.size,1);
 	await h.command("off");await h.emit("session_shutdown");h.resetEditor();await h.emit("session_start");
 	assert.equal(h.statuses.size,0);assert.equal(clock.jobs.size,0);assert(!h.footer.render(80)[1].includes(CLAWD_PLACEHOLDER));
 	await h.emit("session_shutdown");
@@ -121,13 +130,13 @@ test("tree navigation restores the selected branch's preferences without rebuild
 	await h.emit("session_shutdown");
 });
 
-test("agent events and play commands render official frames without touching the editor",async()=>{
+test("agent events and play commands render bundled frames without touching the editor",async()=>{
 	const {h,clock}=await setup("tui",true);await h.emit("session_start");
 	const standing=h.tui.terminal.output;h.tui.terminal.output="";
-	await h.emitRaw("agent_start");h.footer.render(80);const desktop=h.tui.terminal.output;
-	assert(desktop.includes("a=T,U=1"));assert.notEqual(desktop,standing);
+	await h.emitRaw("agent_start");h.footer.render(80);const laptop=h.tui.terminal.output;
+	assert(laptop.includes("a=T,U=1"));assert.notEqual(laptop,standing);
 	h.tui.terminal.output="";await h.emitRaw("tool_execution_start",{toolCallId:"tool-1"});h.footer.render(80);
-	assert.notEqual(h.tui.terminal.output,desktop);
+	assert.notEqual(h.tui.terminal.output,laptop);
 	await h.emitRaw("tool_execution_end",{toolCallId:"tool-1",isError:false});
 	await h.emitRaw("agent_settled",{aborted:false});clock.advance(3400);
 	await h.command("play Waving");assert.equal(h.notices.length,0);assert.equal(clock.jobs.size,1);
@@ -166,6 +175,8 @@ test("bad arguments and no-op controls don't persist entries or disturb other UI
 	assert.deepEqual(h.commands.get("clawd").getArgumentCompletions("play  Dan"),[{value:"play DancingHappy",label:"DancingHappy"}]);
 	assert.equal(h.commands.get("clawd").getArgumentCompletions("play ").length,SPRITE_NAMES.length);
 	assert.deepEqual(h.commands.get("clawd").getArgumentCompletions("play tea"),[{value:"play TeaSip",label:"TeaSip"}]);
+	assert.deepEqual(h.commands.get("clawd").getArgumentCompletions("play DEV_TO"),[{value:"play TodoChecklist",label:"TodoChecklist"}]);
+	assert.deepEqual(h.commands.get("clawd").getArgumentCompletions("play #173"),[{value:"play LaptopFront",label:"LaptopFront"}]);
 	await h.emit("session_shutdown");clock.advance(20000);assert.equal(clock.jobs.size,0);
 });
 
@@ -202,6 +213,121 @@ test("the stage hides while the footer input line reaches its columns", async ()
 	assert.equal(active[0].options.row, lines.length - 4);
 	await h.emit("session_shutdown");
 });
+
+test("editing changes no idle or sleeping animation timer", async () => {
+	const { h, clock } = await setup("tui", true); await h.emit("session_start");
+	for (const elapsed of [0, 10 * 60_000 + 20_000]) {
+		clock.advance(elapsed); h.footer.render(80);
+		h.tui.terminal.output = "";
+		const timers = [...clock.jobs.keys()];
+		h.key("你"); await Promise.resolve();
+		h.footer.render(80);
+		assert.equal(h.tui.terminal.output, "", "the same frame remains visible");
+		assert.deepEqual([...clock.jobs.keys()], timers);
+	}
+	assert.equal(h.editor.getText(), "你你");
+	await h.emit("session_shutdown");
+});
+
+test("Clawd 400 previews and real agent events select the same frames", async () => {
+	const { h, clock } = await setup("tui", true); await h.emit("session_start");
+	await h.emitRaw("agent_start"); const laptop = imageUpload(h);
+	await h.emitRaw("message_update", { message: { role: "assistant" }, assistantMessageEvent: { type: "thinking_delta", delta: "working" } });
+	clock.advance(1700); const thinking = imageUpload(h);
+	assert.notEqual(thinking, laptop);
+	await h.emitRaw("tool_execution_start", { toolCallId: "todos", toolName: "todo", args: { action: "list" } });
+	const todo = imageUpload(h);
+	assert.notEqual(todo, thinking);
+	await h.command("off"); await h.command("on"); await h.command("pause");
+	for (const [term, expected] of [["173", laptop], ["dev_thinking", thinking], ["DEV_TODO", todo], ["#200", todo]]) {
+		await h.command("play #035"); const tea = imageUpload(h);
+		assert.notEqual(tea, expected);
+		await h.command("play " + term);
+		assert.equal(imageUpload(h), expected, term);
+	}
+	assert.equal(h.notices.length, 0);
+	await h.emit("session_shutdown");
+});
+
+test("a real Pi UI prompt opens and closes the wait scene", async () => {
+	const { h, clock } = await setup("tui", true); await h.emit("session_start");
+	await h.emitRaw("agent_start");
+	await h.emitRaw("tool_execution_start", { toolCallId: "ask", toolName: "ask_user_question", args: {} });
+	const sign = imageUpload(h);
+	await h.emitRaw("ui_prompt_start", { reason: "ui_prompt", kind: "custom" });
+	const metadata = spriteMetadata("Sign");
+	clock.advance(Array.from({ length: 5 }, (_, frame) => spriteFrameMs(metadata, frame)).reduce((a, b) => a + b));
+	const waiting = imageUpload(h); assert.notEqual(waiting, sign);
+	await h.emitRaw("ui_prompt_end", { reason: "ui_prompt", kind: "custom" });
+	assert.equal(imageUpload(h), sign);
+	await h.command("play #189"); assert.equal(imageUpload(h), waiting);
+	await h.emit("session_shutdown");
+});
+
+test("a Codemode nested tool gets a single full mascot, not a parent plus a mini", async () => {
+	const { h } = await setup("tui", true); await h.emit("session_start");
+	await h.emitRaw("agent_start");
+	await h.emitRaw("tool_execution_start", { toolCallId: "parent", toolName: "codemode" });
+	await h.emitRaw("tool_execution_start", { toolCallId: "parent/1", parentToolCallId: "parent", toolName: "read", args: { path: "README.md" } });
+	const docs = imageUpload(h);
+	assert.match(h.tui.terminal.output, /,c=8,/);
+	assert.doesNotMatch(h.tui.terminal.output, /,c=4,/);
+	await h.command("play TeaSip"); imageUpload(h);
+	await h.command("play #024"); assert.equal(imageUpload(h), docs);
+	await h.emit("session_shutdown");
+});
+
+test("Pi write duration and a committed todo receipt select their real feedback frames", async () => {
+	const { h, clock } = await setup("tui", true); await h.emit("session_start");
+	await h.emitRaw("agent_start");
+	await h.emitRaw("tool_execution_start", { toolCallId: "write", toolName: "write", args: { path: "src.ts" } });
+	clock.advance(1800);
+	await h.emitRaw("tool_execution_end", { toolCallId: "write", isError: false, durationMs: 0 });
+	const saved = imageUpload(h);
+	const args = { action: "update", id: 1, status: "in_progress" };
+	await h.emitRaw("tool_execution_start", { toolCallId: "todo", toolName: "todo", args });
+	clock.advance(1800);
+	const piCcTodoTransition = { version: 1, id: 1, fromStatus: "pending", toStatus: "in_progress", batchCompleted: false };
+	await h.emitRaw("tool_execution_end", { toolCallId: "todo", toolName: "todo", isError: false, result: { details: { piCcTodoTransition } } });
+	const kanban = imageUpload(h);
+	await h.command("play dev_ctrl_s"); assert.equal(imageUpload(h), saved);
+	await h.command("play #214"); assert.equal(imageUpload(h), kanban);
+	await h.emit("session_shutdown");
+});
+
+test("only a structured shell publish receipt drives the npm ShipIt scene", async () => {
+	const { h, clock } = await setup("tui", true); await h.emit("session_start");
+	await h.emitRaw("agent_start");
+	const args = { command: "npm publish --dry-run=false" };
+	const output = "+ @example/bundle@1.2.3";
+	await h.emitRaw("tool_execution_start", { toolCallId: "unconfirmed", toolName: "bash", args });
+	clock.advance(1800);
+	await h.emitRaw("tool_execution_end", { toolCallId: "unconfirmed", toolName: "bash", isError: false,
+		result: { content: [{ type: "text", text: output }], structuredContent: { exit_code: 0 } } });
+	clock.advance(500); const unconfirmed = imageUpload(h);
+	await h.emitRaw("tool_execution_start", { toolCallId: "confirmed", toolName: "bash", args });
+	clock.advance(1800);
+	await h.emitRaw("tool_execution_end", { toolCallId: "confirmed", toolName: "bash", isError: false,
+		result: { structuredContent: { exit_code: 0, output } } });
+	const confirmed = imageUpload(h);
+	assert.notEqual(unconfirmed, confirmed);
+	await h.command("play TeaSip"); imageUpload(h);
+	await h.command("play ShipIt"); assert.equal(imageUpload(h), confirmed);
+	await h.emit("session_shutdown");
+});
+
+test("reload dispatch plays the startup one-shot once after mounting", async () => {
+	const { h, clock } = await setup("tui", true); await h.emit("session_start");
+	await h.emit("session_shutdown"); h.resetEditor();
+	await h.emit("session_start", { reason: "reload" });
+	const reboot = imageUpload(h); const timer = [...clock.jobs.keys()];
+	await h.emitRaw("resources_discover", { reason: "startup" });
+	assert.deepEqual([...clock.jobs.keys()], timer);
+	await h.command("play TeaSip"); imageUpload(h);
+	await h.command("play dev_reboot"); assert.equal(imageUpload(h), reboot);
+	await h.emit("session_shutdown"); assert.equal(clock.jobs.size, 0);
+});
+
 test("streaming text talks, and parallel tools split the footer into minis", async () => {
 	const { h, clock } = await setup("tui", true); await h.emit("session_start");
 	await h.emitRaw("agent_start");
@@ -210,7 +336,7 @@ test("streaming text talks, and parallel tools split the footer into minis", asy
 	assert.equal(h.tui.overlays.filter(candidate => !candidate.removed).length, 0, "the new talking loop stays inside the footer");
 	await h.emitRaw("message_end", { message: { role: "assistant" } });
 	for (let i = 0; i < 20; i++) clock.advance(84);
-	assert.equal(h.tui.overlays.filter(candidate => !candidate.removed).length, 0, "the desk loop needs no stage");
+	assert.equal(h.tui.overlays.filter(candidate => !candidate.removed).length, 1, "the front laptop returns to its stage");
 
 	h.tui.terminal.output = "";
 	await h.emitRaw("tool_execution_start", { toolCallId: "a", toolName: "Read", args: {} });
@@ -242,7 +368,7 @@ test("community clips are playable by name while paused, in both footer and stag
 	const overlay = h.tui.overlays.find(candidate => !candidate.removed);
 	assert(overlay);
 	assert.equal(overlay.options.width, CLAWD_COLUMNS);
-	assert(overlay.component.render(CLAWD_COLUMNS).some(line => line.includes("􎻮")));
+	assert(overlay.component.render(CLAWD_COLUMNS).some(line => line.includes("\u{10eeee}")));
 	clock.advance(3000);
 	assert.equal(overlay.removed, true);
 	assert.equal(clock.jobs.size, 0);
@@ -276,8 +402,9 @@ test("a praised prompt is remembered across the input and agent_start events", a
 	h.tui.terminal.output = "";
 	h.footer.render(80);
 	assert(h.tui.terminal.output.includes("a=T,U=1"), "the happy squint paints on the first frame");
+	assert.equal(h.tui.overlays.filter(candidate => !candidate.removed).length, 0, "the squint fits in the footer");
 	for (let i = 0; i < 24; i++) clock.advance(84);
-	assert.equal(h.tui.overlays.filter(candidate => !candidate.removed).length, 0);
+	assert.equal(h.tui.overlays.filter(candidate => !candidate.removed).length, 1, "the front laptop follows the squint");
 	assert.equal(h.editorSets, 0);
 	await h.emit("session_shutdown");
 });

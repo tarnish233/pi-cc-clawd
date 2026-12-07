@@ -18,9 +18,9 @@ test("the original pack is byte-for-byte unchanged and the catalog keeps the thr
 	const official = fs.readFileSync(path.join(root, packFile("official")));
 	assert.equal(createHash("sha256").update(official).digest("hex"), "21fe0c314861b769f3532389ced58dde489449bf7630264254c91704fdeec4de");
 	assert.equal(OFFICIAL_SPRITE_NAMES.length, 25);
-	assert.equal(COMMUNITY_SPRITE_NAMES.length, 78);
+	assert.equal(COMMUNITY_SPRITE_NAMES.length, 90);
 	assert.equal(ORIGINAL_SPRITE_NAMES.length, 7);
-	assert.equal(new Set(SPRITE_NAMES).size, 110);
+	assert.equal(new Set(SPRITE_NAMES).size, 122);
 	for (const [source, names] of [["official", OFFICIAL_SPRITE_NAMES], ["community", COMMUNITY_SPRITE_NAMES], ["original", ORIGINAL_SPRITE_NAMES]]) {
 		for (const name of names) {
 			assert(isSpriteName(name));
@@ -32,7 +32,24 @@ test("the original pack is byte-for-byte unchanged and the catalog keeps the thr
 	assert.equal(isSpriteName("__proto__"), false);
 });
 
-test("all 110 clips decode every frame within the stage budget with valid opacity and timing", () => {
+test("Clawd 400 clips expose the pinned source number and slug independently of display names", () => {
+	const sources = SPRITE_NAMES.map(name => spriteMetadata(name).clawd400).filter(Boolean);
+	assert.equal(sources.length, 88);
+	assert.equal(new Set(sources.map(source => source.id)).size, sources.length);
+	assert.equal(new Set(sources.map(source => source.slug)).size, sources.length);
+	for (const [name, id, slug] of [["LaptopFront", 173, "dev_laptop_front"], ["GitGraph", 182, "dev_git_graph"],
+		["DevThinking", 190, "dev_thinking"], ["DocsScroll", 192, "dev_docs_scroll"],
+		["TodoChecklist", 200, "dev_todo"], ["TeaSip", 35, "tea_sip"], ["ReadStack", 24, "read_stack"],
+		["RobotArm", 209, "dev_robot_arm"], ["GitBlame", 211, "dev_git_blame"], ["Kanban", 214, "dev_kanban"],
+		["CablePlug", 220, "dev_cable_plug"], ["PatchCrack", 225, "dev_patch_crack"], ["FileSaved", 227, "dev_ctrl_s"], ["Reboot", 229, "dev_reboot"]]) {
+		const metadata = spriteMetadata(name);
+		assert.deepEqual(metadata.clawd400, { id, slug });
+		assert(metadata.url.endsWith(`/g/${String(id).padStart(3, "0")}-${slug}.html`));
+	}
+	for (const name of ["Reading", "Desktop", "Talking"]) assert.equal(spriteMetadata(name).clawd400, undefined);
+});
+
+test("every clip decodes within the stage budget with valid opacity and timing", () => {
 	for (const name of SPRITE_NAMES) {
 		const metadata = spriteMetadata(name);
 		assert(metadata.frameCount > 1, name);
@@ -66,6 +83,7 @@ test("short clips use the footer while taller ones leave the same official stage
 		assert.equal(STAGE_SPRITE_NAMES.includes(name), spriteMetadata(name).height > 18);
 	}
 	assert(FOOTER_SPRITE_NAMES.includes("Reading"));
+	assert(FOOTER_SPRITE_NAMES.includes("ReadStack"));
 	assert(FOOTER_SPRITE_NAMES.includes("TeaSip"));
 	assert(STAGE_SPRITE_NAMES.includes("Sign"));
 	assert(STAGE_SPRITE_NAMES.includes("DeployRocket"));

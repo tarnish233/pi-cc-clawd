@@ -1,55 +1,51 @@
 # pi-cc-clawd
 
-Pi footer 右侧的 Clawd：跟着 Agent 状态做小动作，内置 **110 组官方、社区和原创像素动画**。默认 **8 列 × 2 行**，不增加 footer 行数。
+Pi footer 右侧的 Clawd：跟着 Agent 状态做小动作，内置 **122 组官方、社区和原创像素动画**。默认 **8 列 × 2 行**，不增加 footer 行数。
 
 ## 兼容性（重要）
 
 **必须使用支持 Kitty 图像协议的终端**，例如 Rex、Kitty、Ghostty。
 
 - 本扩展通过 Kitty 的 Unicode 占位符（`U=1`）把图片放进 footer 单元格；iTerm2 的 OSC 1337 等协议没有等价的单元格网格，因此无法替代。
-- **不支持 Kitty 协议的终端没有完整功能**：footer 里不会显示 Clawd，高画布的 overlay 舞台也不会出现；`/clawd` 命令仍可执行，但没有可见效果。
-- 唯一的例外：没有捕获到兼容 footer 时，非 Kitty 终端会用 `belowEditor` 的 4 行文本半方块显示角色（占 4 行）。
+- 不支持 Kitty 协议的终端不能在现有 footer 行内显示图像；在独立模式下则使用编辑器下方的 4 行文本半方块。
 - 图片能力由 Pi 自动探测，不会向不支持的终端发送图片序列，也不会残留占位符字符。
 
 ## 外观
 
 - 固定的 **24×16 官方轮廓**，按真实字符单元像素等比缩放，不重画头身比例。
 - footer 右侧 8 列 × 2 行，透明 PNG；Unicode 占位符让两行 footer 文字都能正常选择、复制。
-- 两个以上工具并行时，同一块 8×2 区域拆成 **两只 4×2 小 Clawd**（各自独立的 Kitty 图片和 id），工具回落到一个后恢复整只；此模式不借舞台。
+- 两个以上独立工具并行时，同一块 8×2 区域拆成 **两只 4×2 小 Clawd**（各自独立的 Kitty 图片和 id），工具回落到一个后恢复整只。Codemode 父调用和它的子调用不算两个独立工具。
 - 图标右侧固定留 **1 列空白**：部分终端会丢失行尾单元格的组合字符，贴边时右钳会被裁掉。
-- 画布高于 footer 的动画临时使用 **8 列 × 2 行非捕获 overlay**，叠在编辑器底边框 + 输入行的右侧空白上，与 footer 组成 **8×4 舞台**；overlay 按 footer 的真实屏幕行定位（内容不足一屏时也不会掉到 footer 下面），主体以默认体型为缩放上限，超宽／超高的画布会整体等比缩小，不拉伸。overlay 只在播放期间存在，其余时间完全移除。
-- 没有捕获到兼容的两行 footer 时：Kitty 终端把同样的 **8×2 图标居中叠在原生 footer 的两行上**（非捕获 overlay），不额外占行，也不碰输入框；终端宽度小于 110 列时隐藏（原生 footer 的模型名会占到这里）。
-- 非 Kitty 终端没法在 2 行里保住像素块的大小，因此保持 `belowEditor` 的 **4 行文本半方块**（每像素 1 格宽 × 半格高，形状可辨，但占 4 行）。
-- 独立模式没有额外的编辑器行可用，高画布动画会等比缩放进这块区域。
+- 高画布平时可以借用提示词编辑框右侧的空白，与 footer 组成 **8×4 舞台**，不增加行数。主编辑框实际输入、删除或粘贴时，只显示本来就适合 **8×2** 底栏的动作，不缩小高画布。已在底栏内的动作照常播；高画布暂用同类紧凑动作，无对应时用环顾。提交或停手约 1.2 秒后恢复正常展示，原有的右侧空间检查仍然生效。
+- 没有捕获到兼容的两行 footer 时：Kitty 终端把 **8×2 图标居中叠在原生 footer 的两行上**（非捕获 overlay），不额外占行；终端宽度小于 110 列时隐藏。非 Kitty 终端在 `belowEditor` 使用 4 行文本半方块。
 
 ## 动画与行为
 
-原有 **25 组 Clawd Quest 官方素材**保持不变；新增 **78 组社区动画**（Clawd 400 的 76 组、Tespera 的看书与举牌）和 **7 组原创小动作**。**全部 110 组**都能手动播放，也都会参加空闲轮播，包括 `DeployRocket`、`RubberDuck` 和 `UnwrapGift` 这样的较大场景。工作期间仍按实际状态选动作。
+**25 组 Clawd Quest 官方素材**保持不变；另外有 **90 组社区动画**（Clawd 400 的 88 组、Tespera 的看书与举牌）和 **7 组原创小动作**。**全部 122 组**都能手动播放，也都会参加空闲轮播。工作期间按实际状态选动作；下表中的编号、原名来自 Clawd 400。
 
 | 触发 | 动作 |
 | --- | --- |
-| 读文件、查找、编辑 | `read` → `Reading`（举书、读、翻页）；`grep`/`find`/`ls` → `LookingAround`；`edit`/`write` → `Laptop` |
-| Shell 命令 | 一般 → `Running`；Git → `Laptop`；装包 → `Unpacking`；测试 → `TestTubes`；构建／检查 → `Running`；服务 → `Desktop` |
-| 测试结果（工作时） | 能识别且有结构化退出码的**单条测试命令**结束后 → `TestPassed`（✓）或 `TestFailed`（✗）；构建、复合命令和退出码未知不显示测试结果。空闲抽到这两个动画只是表演 |
-| 其他工具 | Web → `LookingAroundEyesOnly`；子代理 → `Waving`；提问 → `Sign`（举起问号牌）；待办 → `Thinking`；MCP → `Spark`；其他 → `CrabWalking` |
-| 长任务 | 每 15 秒在同族里切换场景，例如阅读换成 `ReadingGlasses`、查找换成 `BugHunt`、构建换成 `WrenchGear`、服务换成 `LogScroll` |
-| 回合与上下文 | 生成中 `Desktop`，流式回答时 `Talking`，压缩时 `PackingContext`；完成时仍按回合长度、次数和工具用量播放跳跃、舞蹈或彩带，中断 `Disappointed`，回合失败 `Facepalm` |
-| 空闲与互动 | 空闲池包含全目录，不给单个动画加权。每轮随机打乱，同一组抽过就等下一轮，换轮也不会连播同一组。眨眼和左右看看不占轮次；空闲 10 分钟（夜间 3 分钟）后睡觉，唤醒或工作结束后继续本轮。摸一下会随机回应，连点四下仍是 `Dizzy` |
+| 正在生成、思考、回答 | 普通生成：`Desktop`／`LaptopFront`（#173）；推理流：`DevThinking`（#190）／`Thinking`；文字流：`Talking`／`ChatWindow`（#218）。每项各 50% |
+| 读文件、查找、编辑 | 阅读（含 Markdown）在 `Reading`／`ReadStack`（#024）／`ReadingGlasses` 三组两行 footer 画面中选，久读也会轮到 `DocsScroll`（#192）；本地查找：`LookingAround`／`BugHunt`／`Detective`；编辑：`Refactor`（#183）／`Laptop` |
+| 提问与等待用户 | 提问时用 `Sign`，Pi 确实进入阻塞式提问、且没有立即结束时才切换到 `Hourglass`（#189 `dev_hourglass`）；界面关闭后恢复当前状态 |
+| 待办 | `todo` → `TodoChecklist`（#200）；`pi-cc-todo` 确认保存了状态迁移才播 `Kanban`（#214）。单项开始或完成只移动一张卡；整批完成的完整版会等其他工具和即时结果反馈收尾 |
+| 子代理、审查、编排 | 子代理 → `PairProgram`（#194）；显式审查：`CodeReview`（#195）／`ReadingGlasses`；Codemode 本身播 `RobotArm`（#209），子调用运行时由子调用的动画接管 |
+| 版本控制 | Git → `GitGraph`（#182）；`git merge` → `GitMerge`（#181）；`git blame` → `GitBlame`（#211 `dev_git_blame`） |
+| 服务与其他命令 | 开发服务首次获得可见位置时播 `CablePlug`（#220）插线段，再播 `Desktop`，不亮就绪绿灯；`vite build` 等构建／检查 → `WrenchGear`（#191）；日志 → `LogScroll`（#175）；调试：`DebugStep`（#223）／`RubberDuck`（#184）；显式部署 → `DeployRocket`（#180），普通 `git push` 不算部署 |
+| 操作成功反馈 | `write` 实际成功 → `FileSaved`（#227 `dev_ctrl_s`）；可识别的单条撤销／补丁命令成功 → `Undo`（#215）／`PatchCrack`（#225 `dev_patch_crack`）；非草稿发布成功 → `ShipIt`（#196），预检、dry-run 和暂存都不算 |
+| 其他工具 | 装包 → `Unpacking`；测试中 → `TestTubes`；普通 Shell → `Running`；Web 查找：`WifiSearch`（#207）／`LookingAroundEyesOnly`；MCP：`Spark`／`WizardSpell`；未知工具 → `CrabWalking` |
+| 测试结果（工作时） | 能识别且有结构化退出码的**单条测试命令**结束后才播 `TestPassed`（✓）或 `TestFailed`（✗）；帮助、版本和仅列出测试不算。构建进度条和测试全绿的素材只供手动／空闲播放 |
+| 回合、上下文与重载 | 压缩 `PackingContext`；普通完工：`DancingHappy`／`Hula`／`Excited`，快速、里程碑和每第十次成功的特效不变；中断 `Disappointed`，失败 `Facepalm`；只有 `/reload` 完成后播一次 `Reboot`（#229） |
+| 空闲与互动 | 全目录等权轮播，每轮打乱、不重复，换轮也不连播同一组。打字时不抽取高画布，未抽取的留在本轮之后再播；已在播的高画布临时换成同类紧凑动作。眨眼和左右看看不占轮次；空闲 10 分钟（夜间 3 分钟）后在 `Sleeping`／`TuckedInBed`（#147）中选一个循环到唤醒。唤醒或工作结束后继续原轮；摸一下随机回应，连点四下仍是 `Dizzy` |
 
 节奏与防抖：
 
-- 官方动作仍以 **12 fps** 播放；有逐帧时长的动作按各帧自己的节奏播放。高画布借用 8×4 舞台。
-- 工具切换保留约 **1.66 秒**的最短展示时间，最后一个工具通常再经过约 **0.33 秒**的间隙才回到生成动画；不再把这些时间硬绑在帧数上。
-- 两个工具并行时，仍用两个独立的 **4×2** 小 Clawd，从墙钟按 **8 fps** 取帧，不借舞台。手动播放时暂时恢复为一只 Clawd，播完再恢复并行显示。
+- 官方动作仍以 **12 fps** 播放；有逐帧时长的动作按各帧自己的节奏播放。
+- 同一 Agent 运行内，生成、推理、文字流和各工具类别分别只抽一次开场动画，各候选等概率；同类短调用和返回原阶段不重抽，并行小 Clawd 也用同一选择。工具切换仍有约 **1.66 秒**的最短展示和约 **0.33 秒**的间隙；有多段场景的长工具继续每约 **15 秒**轮换。
+- 两个工具并行时，仍用两个独立的 **4×2** 小 Clawd，从墙钟按 **8 fps** 取帧。手动播放时暂时恢复为一只 Clawd，播完再恢复并行显示。
 - 达到 85% 上下文容量会转晕一次，同一回合生成约两分钟后改为疲惫的 `Swaying`；输入“谢谢／thanks”等夸奖仍会触发 `Excited`。
 
-状态直接来自 Pi 的 `agent_start`、`agent_settled`、`tool_execution_*`、`message_update`（仅 `text_delta`）、`message_end`、`input`、`turn_end` 和 compact 事件：**不让模型判断动画，也不产生额外模型请求**。
-
-高画布的舞台取景：
-
-- `Waving`、`Pointing`、`Thinking`、`Jumping`、`JumpingHappy`、`Lightbulb`：100%
-- `Laptop`、`BreakDancing`：94%，`Spark`：91%
-- `Confetti`：78%（画布 41px 宽，受 8 列宽度上限限制）
+状态直接来自 Pi 的 agent、工具、推理／文本流、阻塞式 UI、会话挂载和 compact 事件。Shell 动作只识别开头的已知调用（允许先用简单的 `cd 目录 &&` 切换目录）；结果反馈要求单条可识别的命令及结构化退出码。npm 的发布反馈只认明确关闭 dry-run 的 `npm publish --dry-run=false`（或 `--no-dry-run`），以及 `npm stage approve <ID>`，且要求 Shell 结构化输出里有 npm 回执。待办看板消费新版 `pi-cc-todo` 工具结果附带的迁移字段；未安装或使用旧版时仍显示普通清单，不反查会话历史。**不解析提示词来猜测工作状态，也不产生额外模型请求**。
 
 ## 命令
 
@@ -60,11 +56,11 @@ Pi footer 右侧的 Clawd：跟着 Agent 状态做小动作，内置 **110 组�
 | `/clawd pause` / `resume` | 停止／恢复自动状态动画 |
 | `/clawd blink` | 眨眼一次（暂停也可用） |
 | `/clawd pet` | 摸一下，随机播放一个开心动作（暂停也可用） |
-| `/clawd play <名称>` | 播放 110 组里的任意一组。补全支持按名称查找，暂停时也可用 |
+| `/clawd play <名称或编号>` | 播放 122 组里的任意一组。支持插件名称、Clawd 400 原名或编号，暂停时也可用 |
 | `Ctrl+Alt+C` | 等同 `/clawd pet` |
 | 鼠标点击 Clawd | 等同 `/clawd pet`（仅 fullscreen 模式；点舞台 overlay 同样有效） |
 
-先试 `/clawd play Reading`、`/clawd play TeaSip`、`/clawd play TestPassed`、`/clawd play Sign` 或 `/clawd play DeployRocket`。
+先试 `/clawd play dev_laptop_front`、`/clawd play #200` 或 `/clawd play TeaSip`。
 
 偏好作为本会话的扩展条目保存，`/reload` 或恢复会话后保留。命令不调用模型、不发聊天消息、不消耗 token，也不重建编辑器或清除输入草稿。
 
@@ -86,8 +82,7 @@ pi install npm:pi-cc-clawd
 
 ## 已知限制
 
-- overlay 会覆盖编辑器最后两行的右侧 8 列：编辑、子代理、提问、计划等带高画布道具的工具动作，以及 `/clawd play` 的高画布动画，都会临时占用这里；存在 `belowEditor` widget 时会压到 widget，自动补全或 `/` 菜单展开时右侧 8 列可能被遮住。
-- 播放高画布动画期间，选中编辑器最后一行右侧有像素的格子可能复制出占位符字符；footer 两行的复制不受影响。
+- 非输入期间，高画布舞台可能占用编辑框右侧空白或下方组件的右侧 8 列；舞台上的像素格不能当作普通文本复制。正在编辑时不使用舞台。
 - 非 Kitty 终端没有 footer 显示（见上）。
 - 鼠标点击只覆盖玻璃上的 8×2 格：从这些格子开始拖选不会选中 footer 文本；其余位置的选择、复制不受影响。regular 模式 Pi 不提供扩展鼠标事件，只能使用命令或快捷键。
 
@@ -103,7 +98,7 @@ npm run preview
 npm run gallery -- /tmp/pi-cc-clawd-gallery.html
 ```
 
-`gallery` 生成可离线打开的动画图库，按名称／类别搜索、按来源筛选，并标注适用的 footer 或舞台尺寸。测试覆盖三套素材的逐帧解码、播放时序、状态触发、并行与暂停语义，以及真实 Pi 渲染器里的 footer 和舞台布局。
+`gallery` 生成可离线打开的动画图库，按名称、类别、Clawd 400 原名或编号搜索，按来源筛选，并标注底栏或舞台尺寸。测试覆盖三套素材的逐帧解码、播放时序、并行与暂停，以及真实 Pi 渲染器里编辑时的紧凑动作筛选和舞台恢复。
 
 ## 版权
 

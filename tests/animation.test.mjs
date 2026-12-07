@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { FakeClock, load } from "./helpers.mjs";
-const { ClawdAnimation, TOOL_ROTATE_MS, toolGroup, shellGroup } = await load("animation.ts");
-const { SPRITE_NAMES } = await load("sprite-catalog.ts");
+const { ClawdAnimation, TOOL_ROTATE_MS } = await load("animation.ts");
+const { FOOTER_SPRITE_NAMES, SPRITE_NAMES, isFooterSprite, spriteMetadata } = await load("sprite-catalog.ts");
+const { shellGroup, toolScene } = await load("tool-scenes.ts");
 
 function setup(random = () => 0, options = {}) {
 	const clock = new FakeClock();
@@ -84,12 +85,12 @@ test("disposed animation cannot be restarted or manually animated", () => {
 	assert.equal(h.clock.jobs.size, 0); assert.equal(h.animation.getState().enabled, false);
 });
 
-test("agent work loops Desktop frames instead of scheduling idle motions", () => {
+test("agent work loops Clawd 400's front laptop instead of scheduling idle motions", () => {
 	const h = setup(); h.animation.start(); h.animation.agentStart();
-	assert.deepEqual(h.animation.getState().clip, { name:"Desktop", frame:2 });
+	assert.deepEqual(h.animation.getState().clip, { name:"LaptopFront", frame:0 });
 	assert.equal(h.animation.getState().activity, "working");
-	h.clock.advance(84); assert.equal(h.animation.getState().clip.name, "Desktop");
-	assert(h.animation.getState().clip.frame > 2); assert.equal(h.clock.jobs.size, 1);
+	h.clock.advance(100); assert.deepEqual(h.animation.getState().clip, { name:"LaptopFront", frame:1 });
+	assert.equal(h.clock.jobs.size, 1);
 	h.animation.agentSettled(false);
 	assert.deepEqual(h.animation.getState().clip, { name:"JumpingHappy", frame:0 });
 	h.clock.advance(1800);assert.equal(h.animation.getState().activity, "idle");
@@ -97,7 +98,29 @@ test("agent work loops Desktop frames instead of scheduling idle motions", () =>
 	h.animation.dispose();
 });
 
-test("parallel tools share CrabWalking and return to Desktop only after the last one", () => {
+test("work picks either desk with equal odds once per Agent run", () => {
+	let roll = 0.5;
+	const h = setup(() => roll); h.animation.start(); h.animation.agentStart();
+	assert.deepEqual(h.animation.getState().clip, { name: "Desktop", frame: 2 });
+	roll = 0;
+	h.animation.toolStart("r", "Read");
+	assert.equal(h.animation.getState().clip.name, "Reading", "Desktop in a model phase yields to a tool immediately");
+	h.animation.toolEnd("r", false); h.clock.advance(1800);
+	assert.equal(h.animation.getState().clip.name, "Desktop");
+	h.animation.setWorkingPhase("speaking"); h.clock.advance(1900);
+	assert.equal(h.animation.getState().clip.name, "Talking");
+	h.animation.finishWorkingPhase("speaking"); h.clock.advance(1900);
+	assert.equal(h.animation.getState().clip.name, "Desktop");
+	h.animation.setPreferences({ enabled: true, motion: false });
+	h.animation.setPreferences({ enabled: true, motion: true });
+	assert.deepEqual(h.animation.getState().clip, { name: "Desktop", frame: 2 });
+	roll = 0.499999;
+	h.animation.agentSettled(false); h.animation.agentStart();
+	assert.deepEqual(h.animation.getState().clip, { name: "LaptopFront", frame: 0 });
+	h.animation.dispose();
+});
+
+test("parallel tools share CrabWalking and return to the laptop only after the last one", () => {
 	const h = setup(); h.animation.start(); h.animation.agentStart();
 	h.animation.toolStart("a");assert.deepEqual(h.animation.getState().clip,{name:"CrabWalking",frame:0});
 	h.clock.advance(84);const frame=h.animation.getState().clip.frame;
@@ -108,7 +131,7 @@ test("parallel tools share CrabWalking and return to Desktop only after the last
 	h.clock.advance(17 * 84);
 	assert.equal(h.animation.getState().clip.name,"CrabWalking");
 	h.clock.advance(2 * 84);
-	assert.deepEqual(h.animation.getState().clip,{name:"Desktop",frame:2});
+	assert.deepEqual(h.animation.getState().clip,{name:"LaptopFront",frame:0});
 	h.animation.dispose();
 });
 
@@ -118,7 +141,7 @@ test("compaction and errors use one-shot or looping clips with deterministic rec
 	h.animation.compactFailed(false);assert.deepEqual(h.animation.getState().clip,{name:"Facepalm",frame:0});
 	h.clock.advance(3000);assert.equal(h.animation.getState().activity,"idle");assert.equal(h.animation.getState().clip,undefined);
 	h.animation.agentStart();h.animation.compactStart();h.animation.compactEnd(true);
-	assert.deepEqual(h.animation.getState().clip,{name:"Desktop",frame:2});h.animation.dispose();
+	assert.deepEqual(h.animation.getState().clip,{name:"LaptopFront",frame:0});h.animation.dispose();
 });
 
 test("pause suppresses autonomous state clips and resume restores the latest agent state", () => {
@@ -142,8 +165,8 @@ test("a failed turn is never converted into a success dance by final settlement"
 
 test("threshold compaction during an active run returns to work, not idle or success", () => {
 	const h=setup();h.animation.start();h.animation.agentStart();h.animation.compactStart();h.animation.compactEnd(false);
-	assert.equal(h.animation.getState().activity,"working");assert.deepEqual(h.animation.getState().clip,{name:"Desktop",frame:2});
-	h.clock.advance(3400);assert.equal(h.animation.getState().activity,"working");assert.equal(h.animation.getState().clip.name,"Desktop");
+	assert.equal(h.animation.getState().activity,"working");assert.deepEqual(h.animation.getState().clip,{name:"LaptopFront",frame:0});
+	h.clock.advance(3400);assert.equal(h.animation.getState().activity,"working");assert.equal(h.animation.getState().clip.name,"LaptopFront");
 	h.animation.dispose();
 });
 
@@ -163,73 +186,87 @@ test("manual official clips play any canvas and do not resume motion while pause
 	h.animation.dispose();
 });
 
-test("each tool family picks its own bundled clip", () => {
+test("each tool family picks a clip based on its identity and structured mode", () => {
 	const cases = [
-		["Read", "Reading"], ["Grep", "LookingAround"], ["Find", "LookingAround"],
-		["Edit", "Laptop"], ["Write", "Laptop"],
-		["Bash", "Running"], ["WebSearch", "LookingAroundEyesOnly"], ["fetch_content", "LookingAroundEyesOnly"],
-		["Agent", "Waving"], ["AskUserQuestion", "Sign"], ["TodoWrite", "Thinking"], ["todo", "Thinking"],
-		["mcp__custom__tool", "Spark"],
-		["some_unknown_tool", "CrabWalking"],
+		["Read", "Reading"], ["Read", "ReadStack", { path: "guide/README.md" }], ["Grep", "LookingAround"], ["Find", "LookingAround"],
+		["Edit", "Refactor"], ["Write", "Refactor"],
+		["Bash", "Running"], ["WebSearch", "WifiSearch"], ["fetch_content", "WifiSearch"],
+		["Agent", "PairProgram"], ["subagent", "CodeReview", { mode: "review" }],
+		["subagent", "PairProgram", { mode: "simplify" }], ["code_review", "CodeReview"],
+		["AskUserQuestion", "Sign"], ["TodoWrite", "TodoChecklist"], ["todo", "TodoChecklist"],
+		["mcp__custom__tool", "Spark"], ["some_unknown_tool", "CrabWalking"],
 	];
-	for (const [tool, clip] of cases) {
+	for (const [tool, clip, args] of cases) {
 		const h = setup(); h.animation.start(); h.animation.agentStart();
-		h.animation.toolStart("t", tool);
+		h.animation.toolStart("t", tool, args);
 		assert.deepEqual(h.animation.getState().clip, { name: clip, frame: 0 }, `${tool} must run ${clip}`);
 		h.animation.dispose();
 	}
 });
 
-test("a bash command refines the family beyond the tool name", () => {
+test("shell scenes follow recognized leading commands, not unrelated arguments", () => {
 	const cases = [
-		["git commit -m ship", "git", "Laptop"],
-		["git push origin main", "git", "Laptop"],
+		["git commit -m ship", "git", "GitGraph"],
+		["git push origin main", "git", "GitGraph"],
+		["git status --short", "git", "GitGraph"],
+		["git -C 'working tree' blame lib.ts", "blame", "GitBlame"],
+		["git -C 'working tree' merge main", "merge", "GitMerge"],
+		["git merge-tree main fix", "git", "GitGraph"],
 		["npm install zod", "install", "Unpacking"],
 		["uv add httpx", "install", "Unpacking"],
 		["cargo install ripgrep", "install", "Unpacking"],
-		["npm run dev", "server", "Desktop"],
-		["uvicorn app:api", "server", "Desktop"],
-		["npm run build", "check", "Running"],
+		["npm run dev", "server", "CablePlug"],
+		["uvicorn app:api", "server", "CablePlug"],
+		["docker compose logs -f", "logs", "LogScroll"],
+		["tail -f app.log", "logs", "LogScroll"],
+		["npm run build", "check", "WrenchGear"], ["vite build", "check", "WrenchGear"],
 		["pytest -q", "test", "TestTubes"],
-		["CI=1 pnpm exec vitest run", "test", "TestTubes"],
-		["tsc --noEmit", "check", "Running"],
+		["CI=1 LABEL='test run' pnpm exec vitest run", "test", "TestTubes"],
+		["node --test", "test", "TestTubes"],
+		["tsc --noEmit", "check", "WrenchGear"],
+		["python3 -m pdb main.py", "debug", "DebugStep"],
+		["pnpm run deploy:staging", "deploy", "DeployRocket"],
+		["cd 'web app' && CI=1 pnpm run build", "check", "WrenchGear"],
 		["rg TODO src", "shell", "Running"],
+		["echo 'git merge main'", "shell", "Running"],
+		["printf '%s' 'npm run deploy'", "shell", "Running"],
+		["true && npm run deploy", "shell", "Running"],
+		["git\nmerge main", "git", "GitGraph"],
 	];
 	for (const [command, group, clip] of cases) {
 		assert.equal(shellGroup(command), group, command);
 		const h = setup(); h.animation.start(); h.animation.agentStart();
-		h.animation.toolStart("t", "Bash", command);
-		const state = h.animation.getState();
-		assert.equal(state.clip.name, clip, command);
-		if (clip === "Desktop") assert.equal(state.clip.frame, 2, "the desk loop skips its intro");
+		h.animation.toolStart("t", "Bash", { command });
+		assert.deepEqual(h.animation.getState().clip, { name: clip, frame: 0 }, command);
 		h.animation.dispose();
 	}
-	assert.equal(toolGroup("Bash"), "shell", "a command is optional");
-	assert.equal(toolGroup("Read", "git status"), "read", "only shell tools read the command");
+	assert.equal(toolScene("Bash").group, "shell", "a command is optional");
+	assert.equal(toolScene("Read", { command: "git status" }).group, "read", "only shell tools read the command");
+	assert.equal(toolScene("PowerShell", { cmd: "git merge main" }).group, "merge", "cmd is also accepted");
 });
 
-test("a long tool changes scene every fifteen seconds", () => {
+test("a long build changes scene every fifteen seconds without showing a fake progress bar", () => {
 	const h = setup(); h.animation.start(); h.animation.agentStart();
-	h.animation.toolStart("t", "Bash", "npm run build");
-	assert.equal(h.animation.getState().clip.name, "Running");
-	h.clock.advance(TOOL_ROTATE_MS - 1000);
-	assert.equal(h.animation.getState().clip.name, "Running");
-	h.clock.advance(2000);
+	h.animation.toolStart("t", "Bash", { command: "npm run build" });
 	assert.equal(h.animation.getState().clip.name, "WrenchGear");
-	h.clock.advance(TOOL_ROTATE_MS);
+	h.clock.advance(TOOL_ROTATE_MS - 1000);
+	assert.equal(h.animation.getState().clip.name, "WrenchGear");
+	h.clock.advance(2000);
 	assert.equal(h.animation.getState().clip.name, "Running");
+	h.clock.advance(TOOL_ROTATE_MS);
+	assert.equal(h.animation.getState().clip.name, "WrenchGear");
 	h.animation.toolEnd("t", false);
 	h.clock.advance(30 * 84);
-	assert.equal(h.animation.getState().clip.name, "Desktop");
+	assert.equal(h.animation.getState().clip.name, "LaptopFront");
 	h.animation.dispose();
 });
 
-test("a one-clip family never rotates", () => {
+test("the todo tool stays with its checklist no matter how long it runs", () => {
 	const h = setup(); h.animation.start(); h.animation.agentStart();
 	h.animation.toolStart("t", "TodoWrite");
-	assert.equal(h.animation.getState().clip.name, "Thinking");
+	assert.equal(h.animation.getState().clip.name, "TodoChecklist");
 	h.clock.advance(TOOL_ROTATE_MS * 2);
-	assert.equal(h.animation.getState().clip.name, "Thinking");
+	assert.equal(h.animation.getState().clip.name, "TodoChecklist");
 	h.animation.dispose();
 });
 
@@ -238,7 +275,7 @@ test("thanks gets a happy squint instead of the steer hop", () => {
 	h.animation.userInput("谢谢，太好用了");
 	assert.deepEqual(h.animation.getState().clip, { name: "Excited", frame: 0 });
 	h.clock.advance(23 * 84);
-	assert.equal(h.animation.getState().clip.name, "Desktop");
+	assert.equal(h.animation.getState().clip.name, "LaptopFront");
 	h.animation.userInput("not yet, please also fix the tests");
 	assert.equal(h.animation.getState().clip.name, "Jumping");
 	h.animation.dispose();
@@ -252,37 +289,58 @@ test("praise typed while idle opens the next turn with a happy squint", () => {
 	assert.deepEqual(h.animation.getState().clip, { name: "Excited", frame: 0 });
 	h.clock.advance(23 * 84);
 	assert.equal(h.animation.getState().activity, "working");
-	assert.equal(h.animation.getState().clip.name, "Desktop");
+	assert.equal(h.animation.getState().clip.name, "LaptopFront");
 	h.animation.dispose();
 });
 
-test("streaming text turns the desk into a talking gesture", () => {
+test("real thinking and streaming text select separate clips, then return to the laptop", () => {
 	const h = setup(); h.animation.start(); h.animation.agentStart();
-	assert.equal(h.animation.getState().clip.name, "Desktop");
-	h.animation.speechDelta();
-	assert.equal(h.animation.getState().clip.name, "Desktop", "the desk keeps its minimum hold");
-	h.clock.advance(19 * 84);
-	assert.equal(h.animation.getState().clip.name, "Desktop");
-	h.clock.advance(84);
+	h.animation.setWorkingPhase("thinking");
+	h.clock.advance(1699);
+	assert.equal(h.animation.getState().clip.name, "LaptopFront", "the laptop keeps its minimum hold");
+	h.clock.advance(1);
+	assert.deepEqual(h.animation.getState().clip, { name: "DevThinking", frame: 0 });
+	h.animation.setWorkingPhase("speaking");
+	h.animation.finishWorkingPhase("thinking"); // A late end marker must not cancel speech.
+	h.clock.advance(1800);
 	assert.equal(h.animation.getState().clip.name, "Talking");
 	assert.equal(h.animation.getState().activity, "working");
-	h.animation.speechEnd();
+	h.animation.finishWorkingPhase("speaking");
 	h.clock.advance(1900);
-	assert.equal(h.animation.getState().clip.name, "Desktop");
+	assert.equal(h.animation.getState().clip.name, "LaptopFront");
 	h.animation.dispose();
 });
 
-test("thinking deltas and tool time never start the talking loop", () => {
+test("a brief thinking block does not interrupt or restart the visible laptop loop", () => {
+	const h = setup(); h.animation.start(); h.animation.agentStart();
+	h.clock.advance(500); h.animation.setWorkingPhase("thinking");
+	h.clock.advance(300); h.animation.finishWorkingPhase("thinking");
+	h.clock.advance(1000);
+	assert.deepEqual(h.animation.getState().clip, { name: "LaptopFront", frame: 2 });
+	h.animation.dispose();
+});
+
+test("the current model phase is restored after a pause", () => {
+	const h = setup(); h.animation.start(); h.animation.agentStart();
+	h.animation.setPreferences({ enabled: true, motion: false });
+	h.animation.setWorkingPhase("thinking"); assert.equal(h.clock.jobs.size, 0);
+	h.animation.setPreferences({ enabled: true, motion: true });
+	assert.deepEqual(h.animation.getState().clip, { name: "DevThinking", frame: 0 });
+	h.animation.dispose();
+});
+
+test("streaming updates never take over a running tool or carry over after it", () => {
 	const h = setup(); h.animation.start();
-	h.animation.speechDelta(); // idle
+	h.animation.setWorkingPhase("speaking"); // idle
 	assert.equal(h.animation.getState().clip, undefined);
-	h.animation.agentStart();
+	h.animation.agentStart(); h.animation.setWorkingPhase("thinking"); h.clock.advance(1700);
 	h.animation.toolStart("t", "Read");
-	h.animation.speechDelta(); // a tool is running
+	h.animation.setWorkingPhase("thinking");
+	h.animation.setWorkingPhase("speaking");
 	assert.equal(h.animation.getState().clip.name, "Reading");
 	h.animation.toolEnd("t", false);
 	h.clock.advance(30 * 84);
-	assert.equal(h.animation.getState().clip.name, "Desktop");
+	assert.equal(h.animation.getState().clip.name, "LaptopFront");
 	h.animation.dispose();
 });
 
@@ -290,10 +348,10 @@ test("parallel tools become two mini Clawds with independent frames", () => {
 	const h = setup(); h.animation.start(); h.animation.agentStart();
 	h.animation.toolStart("a", "Read");
 	assert.equal(h.animation.getState().minis, undefined, "one tool keeps the full glyph");
-	h.animation.toolStart("b", "Bash", "git push");
+	h.animation.toolStart("b", "Bash", { command: "git push" });
 	const minis = h.animation.getState().minis;
 	assert.equal(minis.length, 2);
-	assert.deepEqual(minis.map(mini => mini.name), ["Reading", "Laptop"]);
+	assert.deepEqual(minis.map(mini => mini.name), ["Reading", "GitGraph"]);
 	assert.deepEqual(minis.map(mini => mini.frame), [0, 5], "the slot offset desynchronises the pair");
 	h.clock.advance(375);
 	assert.deepEqual(h.animation.getState().minis.map(mini => mini.frame), [3, 8]);
@@ -334,7 +392,7 @@ test("a millisecond read is held for about 1.66s, not 20 of its slower 8fps fram
 	h.clock.advance(1698);
 	assert.equal(h.animation.getState().clip.name, "Reading");
 	h.clock.advance(51);
-	assert.deepEqual(h.animation.getState().clip, { name: "Desktop", frame: 2 });
+	assert.deepEqual(h.animation.getState().clip, { name: "LaptopFront", frame: 0 });
 	assert.equal(h.animation.getState().activity, "working");
 	h.animation.dispose();
 });
@@ -348,7 +406,31 @@ test("a tool that already had its hold returns after the one-third second gap", 
 	h.clock.advance(3 * 84);
 	assert.equal(h.animation.getState().clip.name, "LookingAround");
 	h.clock.advance(2 * 84);
-	assert.deepEqual(h.animation.getState().clip, { name: "Desktop", frame: 2 });
+	assert.deepEqual(h.animation.getState().clip, { name: "LaptopFront", frame: 0 });
+	h.animation.dispose();
+});
+
+test("a model update during the gap changes what follows, not when the tool disappears", () => {
+	const h = setup(); h.animation.start(); h.animation.agentStart();
+	h.animation.toolStart("a", "Grep"); h.clock.advance(2016);
+	h.animation.toolEnd("a", false); h.animation.setWorkingPhase("thinking");
+	h.clock.advance(250); assert.equal(h.animation.getState().clip.name, "LookingAround");
+	h.clock.advance(180); assert.equal(h.animation.getState().clip.name, "DevThinking");
+	h.animation.dispose();
+});
+
+test("Desktop played by a service still keeps its tool gap even if the run picked Desktop too", () => {
+	const h = setup(() => 0.5); h.animation.start(); h.animation.agentStart();
+	assert.equal(h.animation.getState().clip.name, "Desktop");
+	h.animation.toolStart("s", "bash", { command: "npm run dev" });
+	assert.equal(h.animation.getState().clip.name, "CablePlug");
+	h.clock.advance(3000);
+	assert.equal(h.animation.getState().clip.name, "Desktop");
+	h.animation.toolEnd("s", false); h.animation.setWorkingPhase("speaking");
+	h.clock.advance(332);
+	assert.equal(h.animation.getState().clip.name, "Desktop", "the service's gap is not a model-phase transition");
+	h.clock.advance(100);
+	assert.equal(h.animation.getState().clip.name, "ChatWindow", "the sampled speech scene starts after the gap");
 	h.animation.dispose();
 });
 
@@ -432,22 +514,24 @@ test("a steer prompt hops only while a turn is streaming", () => {
 	assert.equal(h.animation.getState().clip, undefined);
 	h.animation.agentStart();
 	h.animation.userInput("/clawd"); // commands are not prompts
-	assert.deepEqual(h.animation.getState().clip, { name: "Desktop", frame: 2 });
+	assert.deepEqual(h.animation.getState().clip, { name: "LaptopFront", frame: 0 });
 	h.animation.userInput("steer this");
 	assert.deepEqual(h.animation.getState().clip, { name: "Jumping", frame: 0 });
 	h.clock.advance(21 * 84);
 	assert.equal(h.animation.getState().activity, "working");
-	assert.equal(h.animation.getState().clip.name, "Desktop");
+	assert.equal(h.animation.getState().clip.name, "LaptopFront");
 	h.animation.dispose();
 });
 
-test("a two-minute turn gets tired and sways", () => {
-	const h = setup(); h.animation.start(); h.animation.agentStart();
-	assert.equal(h.animation.getState().clip.name, "Desktop");
-	h.clock.advance(120_000 + 84);
-	assert.equal(h.animation.getState().activity, "working");
-	assert.equal(h.animation.getState().clip.name, "Swaying");
-	h.animation.dispose();
+test("a two-minute turn gets tired and sways from either desk", () => {
+	for (const [roll, desk] of [[0, "LaptopFront"], [0.5, "Desktop"]]) {
+		const h = setup(() => roll); h.animation.start(); h.animation.agentStart();
+		assert.equal(h.animation.getState().clip.name, desk);
+		h.clock.advance(120_000 + 84);
+		assert.equal(h.animation.getState().activity, "working");
+		assert.equal(h.animation.getState().clip.name, "Swaying");
+		h.animation.dispose();
+	}
 });
 
 test("pausing or hiding during a tool keeps it still when the tool ends", () => {
@@ -578,6 +662,58 @@ test("idle draws the whole catalogue once per round, without resetting at sleep 
 	animation.dispose();
 });
 
+test("editing defers tall idle clips without consuming them or reshuffling the round", () => {
+	const clock = new FakeClock();
+	const noon = new Date(2026, 0, 1, 12).getTime();
+	let compact = true;
+	const played = [];
+	const animation = new ClawdAnimation(() => {
+		const { activity, clip } = animation.getState();
+		if (activity === "idle" && clip?.frame === 0) played.push(clip.name);
+	}, clock.schedule, () => 0.25, { now: () => noon + clock.time, compactIdle: () => compact });
+	animation.start();
+	clock.advance(400_000); // Enough to exhaust the compact portion, but still daytime and awake.
+	assert.deepEqual([...played].sort(), FOOTER_SPRITE_NAMES);
+	assert.equal(animation.getState().activity, "idle");
+	compact = false;
+	for (let i = 0; i < SPRITE_NAMES.length * 15 && played.length < SPRITE_NAMES.length; i++) {
+		clock.advance(1_000);
+		if (animation.getState().activity === "sleeping") animation.blink();
+	}
+	assert(played.slice(FOOTER_SPRITE_NAMES.length).every(name => !isFooterSprite(name)));
+	assert.deepEqual([...played].sort(), SPRITE_NAMES, "all 122 entries still play exactly once in the same round");
+	animation.dispose();
+});
+
+test("the footer projection never renders tall art and preserves every compact frame", () => {
+	const h = setup(); h.animation.start();
+	const lookalikes = { LaptopFront: "Desktop", Thinking: "Meditating", ChatWindow: "Talking", TuckedInBed: "Sleeping", ShipIt: "LookingAround" };
+	for (const name of SPRITE_NAMES) {
+		h.animation.playClip(name);
+		const raw = h.animation.getState();
+		const shown = h.animation.getState(true).clip;
+		assert(isFooterSprite(shown.name), name);
+		assert(shown.frame >= 0 && shown.frame < spriteMetadata(shown.name).frameCount, name);
+		if (isFooterSprite(name)) assert.deepEqual(shown, raw.clip, name);
+		else assert.notEqual(shown.name, raw.clip.name, name);
+		if (lookalikes[name]) assert.equal(shown.name, lookalikes[name]);
+		assert.deepEqual(h.animation.getState(), raw, "projection does not change playback");
+	}
+	h.animation.dispose();
+});
+
+test("parallel mini slots also keep compact clips and replace only tall ones", () => {
+	const h = setup(); h.animation.start(); h.animation.agentStart();
+	h.animation.toolStart("git", "bash", { command: "git status" });
+	h.animation.toolStart("read", "read");
+	const raw = h.animation.getState().minis;
+	const compact = h.animation.getState(true).minis;
+	assert.deepEqual(raw.map(clip => clip.name), ["GitGraph", "Reading"]);
+	assert.equal(compact[0].name, "LookingAround");
+	assert.deepEqual(compact[1], raw[1]);
+	h.animation.dispose();
+});
+
 test("Reading enters and loops through the page turn; a manual play includes the exit", () => {
 	const h = setup(); h.animation.start(); h.animation.agentStart();
 	h.animation.toolStart("r", "read");
@@ -606,9 +742,9 @@ test("paused TeaSip uses each upstream frame duration, including the longer sip"
 
 test("the test result keeps its short one-shot through streaming and successful settlement", () => {
 	const h = setup(); h.animation.start(); h.animation.agentStart();
-	h.animation.toolStart("t", "bash", "npm test");
+	h.animation.toolStart("t", "bash", { command: "npm test" });
 	h.animation.toolEnd("t", false, 0);
-	h.animation.speechDelta(); // must not replace the pending feedback
+	h.animation.setWorkingPhase("speaking"); // must not replace the pending feedback
 	h.clock.advance(1600);
 	assert.equal(h.animation.getState().clip.name, "TestTubes");
 	h.clock.advance(100);
@@ -620,11 +756,13 @@ test("the test result keeps its short one-shot through streaming and successful 
 	h.animation.dispose();
 });
 
-test("a nonzero test exit shows a cross, but build, pipeline and unknown exit statuses have no verdict", () => {
-	for (const [command, exit, expected] of [["go test ./...", 1, "TestFailed"], ["npm run build", 0, "Desktop"],
-		["npm test | tee output.log", 0, "Desktop"], ["pytest -q", undefined, "Desktop"]]) {
+test("a nonzero test exit shows a cross, but other or ambiguous commands have no verdict", () => {
+	for (const [command, exit, expected] of [["go test ./...", 1, "TestFailed"], ["npm run build", 0, "LaptopFront"],
+		["npm test | tee output.log", 0, "LaptopFront"], ["pytest -q", undefined, "LaptopFront"],
+		["printf '%s' 'pytest'", 0, "LaptopFront"], ["npm test; echo done", 0, "LaptopFront"],
+		["cd testing && npm test", 1, "LaptopFront"]]) {
 		const h = setup(); h.animation.start(); h.animation.agentStart();
-		h.animation.toolStart("t", "bash", command);
+		h.animation.toolStart("t", "bash", { command });
 		h.animation.toolEnd("t", false, exit);
 		h.clock.advance(1800);
 		assert.equal(h.animation.getState().clip.name, expected, command);
@@ -635,7 +773,7 @@ test("a nonzero test exit shows a cross, but build, pipeline and unknown exit st
 test("a new tool and an aborted turn can both override queued test feedback", () => {
 	for (const [override, name] of [[a => a.toolStart("next", "Read"), "Reading"], [a => a.agentSettled(true), "Disappointed"]]) {
 		const h = setup(); h.animation.start(); h.animation.agentStart();
-		h.animation.toolStart("t", "bash", "npm test"); h.animation.toolEnd("t", true, 1);
+		h.animation.toolStart("t", "bash", { command: "npm test" }); h.animation.toolEnd("t", true, 1);
 		override(h.animation);
 		h.clock.advance(1800);
 		assert.equal(h.animation.getState().clip.name, name);

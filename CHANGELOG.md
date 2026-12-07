@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.10.0 - 2026-12-02
+
+- Never show a passing test badge for `--if-present` or `--passWithNoTests` runs that execute no tests.
+- Show only native footer-sized animations during prompt edits, substituting compact art instead of shrinking tall clips. Leave skipped idle entries in the same round and restore the usual stage once editing stops.
+- Map working phases and tool activity to Clawd 400 scenes: front-facing laptop, thinking, todo, code review, Git, logs, debugging, and deploy. Build and test results are never inferred from decorative art.
+- Draw equally from interchangeable clips for generation, thinking, speech, selected tool families, routine celebrations, and sleep. Within a run, a model phase or tool family keeps its chosen opening; long tools still rotate and result-specific feedback stays fixed.
+- Add prompt waiting, compact document reading, Git blame, verified save/undo/patch/publish feedback, service startup, commit-backed Kanban moves and a reload-only welcome. State-specific spans omit misleading frames without trimming the manual or idle clips.
+- Let visible child calls represent a Codemode parent, without turning a single nested operation into two parallel minis.
+- Keep Shell classification nonblocking, require an npm publish receipt, ignore test information-only modes, and separate Vite builds from servers.
+- Handle reordered prompt notifications, start cable intros when visible, and play confirmed batch completion after parallel tools. Read exact pi-cc-todo transition receipts instead of rescanning the branch.
+- Use a single playback state and cache visible tool leaves across renders.
+- Import twelve more Clawd 400 scenes for a 122-clip catalogue. The new clips join the same unweighted idle rotation. Play or find Clawd 400 scenes by their original slug or gallery number.
+
 ## 0.9.0 - 2026-12-01
 
 - Grow the catalogue to 110 clips: keep the 25 Clawd Quest originals byte-for-byte, add 78 credited community clips and seven compact poses drawn for Pi.

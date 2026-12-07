@@ -20,7 +20,7 @@ for source and integrity information.
 Community animation data (assets/community-sprites.json)
 ---------------------------------------------------------
 
-- 76 scenes: Clawd 400 by 风花叶 — CC BY 4.0 — https://github.com/khiqwq/clawd-400
+- 88 scenes: Clawd 400 by 风花叶 — CC BY 4.0 — https://github.com/khiqwq/clawd-400
   License: https://creativecommons.org/licenses/by/4.0/
   Changes: sampled the exact 40×40 pixel grids from the published GIFs,
   cropped transparent margins on a per-clip basis, assigned catalogue names,
